@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.PORT ?? 5300);
 const HOST = '127.0.0.1';
-const MAX_UPLOAD = 300 * 1024 * 1024;
+const MAX_UPLOAD = 600 * 1024 * 1024;
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const RECORDINGS = path.join(ROOT, 'записи');

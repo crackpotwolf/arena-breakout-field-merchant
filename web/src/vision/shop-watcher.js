@@ -24,6 +24,7 @@ export class ShopWatcher {
   #layout = 0;
   #picture = null;
   #open = false;
+  #isBuying = false; // видны ящики, а не вкладка «Продать»
   #lastSeen = -Infinity;
   #view = '';
   #frames = 0;
@@ -67,7 +68,7 @@ export class ShopWatcher {
       if (this.#frames++ % CAPTION_EVERY === 0) changed = this.#learnQuality(picture, shop, region) || changed;
     }
     const { offset, present } = this.#map;
-    const hover = offset === null ? null : this.#hover.read(picture, shop, present, offset);
+    const hover = offset === null || !this.#isBuying ? null : this.#hover.read(picture, shop, present, offset);
     if (hover) changed = this.#learnPrice(picture, shop, hover) || changed;
     return { open: true, hover, ...(changed && { map: this.snapshot }) };
   }
@@ -93,6 +94,9 @@ export class ShopWatcher {
       tile.type = this.#labels.read(picture, shop, tile);
       Object.assign(tile, readTileState(picture, shop, tile));
     }
+    // На вкладке «Продать» такая же сетка, но у предметов нет подписей ящиков.
+    this.#isBuying = shop.tiles.some(tile => tile.type);
+    if (!this.#isBuying) return false;
     const before = this.#map.tiles.size;
     const changed = this.#map.update(shop);
     if (this.#map.tiles.size < before) this.#hover.reset();
@@ -115,7 +119,7 @@ export class ShopWatcher {
     const sure = guess && guess === this.#priceGuess;
     this.#priceGuess = guess;
     if (!sure) return false;
-    tile.price = price;
+    this.#map.setPrice(key, price);
     return true;
   }
 }

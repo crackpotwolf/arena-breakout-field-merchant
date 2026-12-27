@@ -1,15 +1,24 @@
-import { COLUMNS, SHOP_ROWS, tileArea, tileKey } from './tile.js';
+import { COLUMNS, SHOP_ROWS, isVacant, overlaps, tileArea, tileKey } from './tile.js';
 
 /**
  * После покупки игра укладывает ящики заново: по возрастанию площади, каждый на
  * первое свободное место слева направо, сверху вниз. Поэтому новое место можно вычислить.
+ *
+ * Ящики одной формы всегда идут в прежнем порядке. А в каком порядке чередуются разные
+ * формы одной площади (3×2 и 2×3), по картинке до покупки видно не всегда: одну и ту же
+ * укладку дают несколько порядков. Поэтому ведём все варианты сразу и оставляем тот,
+ * который сошёлся с тем, что видно после покупки.
  */
+const MAX_VARIANTS = 24;
+/** С таким числом расхождений вариант уже не спасти. */
+const HOPELESS = 3;
+
 class Floor {
-  #busy = new Uint8Array(COLUMNS * SHOP_ROWS * 2);
+  constructor(busy = new Uint8Array(COLUMNS * SHOP_ROWS * 2)) { this.busy = busy; }
 
   #isFree(x, y, cols, rows) {
     for (let row = y; row < y + rows; row++) {
-      for (let col = x; col < x + cols; col++) if (this.#busy[row * COLUMNS + col]) return false;
+      for (let col = x; col < x + cols; col++) if (this.busy[row * COLUMNS + col]) return false;
     }
     return true;
   }
@@ -21,75 +30,135 @@ class Floor {
     return null;
   }
 
-  put({ x, y, cols, rows }) {
-    for (let row = y; row < y + rows; row++) this.#busy.fill(1, row * COLUMNS + x, row * COLUMNS + x + cols);
+  /** Новый пол с этим ящиком; прежний не меняется. */
+  with({ x, y, cols, rows }) {
+    const busy = this.busy.slice();
+    for (let row = y; row < y + rows; row++) busy.fill(1, row * COLUMNS + x, row * COLUMNS + x + cols);
+    return new Floor(busy);
   }
 }
 
-/** Порядок, в котором игра укладывала ящики. Если часть лавки ещё не видели, вернёт известное начало. */
-export function packingOrder(tiles) {
-  const floor = new Floor();
-  const left = [...tiles].sort((a, b) => tileArea(a) - tileArea(b) || a.y - b.y || a.x - b.x);
-  const order = [];
-  while (left.length) {
-    const area = tileArea(left[0]);
-    const next = left.findIndex(tile => {
-      if (tileArea(tile) !== area) return false;
-      const spot = floor.firstSpot(tile);
-      return spot?.x === tile.x && spot.y === tile.y;
-    });
-    if (next < 0) return { order, complete: false };
-    const [tile] = left.splice(next, 1);
-    floor.put(tile);
-    order.push(tile);
+/** Разные ли это ящики, если судить по подписям. Непрочитанная подпись ничего не доказывает. */
+export const typesDiffer = (a, b) => Boolean(a.type && b.type && a.type !== b.type);
+
+/** Очереди ящиков одной формы, от маленькой площади к большой. */
+function queuesByShape(tiles) {
+  const queues = new Map();
+  for (const tile of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const shape = `${tile.cols}x${tile.rows}`;
+    if (!queues.has(shape)) queues.set(shape, []);
+    queues.get(shape).push(tile);
   }
-  return { order, complete: true };
+  return [...queues.values()].sort((a, b) => tileArea(a[0]) - tileArea(b[0]));
 }
 
-/** Укладывает ящики в данном порядке: [{ tile, x, y }]. */
-export function pack(order) {
-  const floor = new Floor();
-  return order.flatMap(tile => {
-    const spot = floor.firstSpot(tile);
-    if (!spot) return [];
-    floor.put({ ...tile, ...spot });
-    return [{ tile, ...spot }];
+/**
+ * Укладывает ящики заново без купленных.
+ * @param check оценивает место ящика: { good, bad, clash }
+ * @returns { laid: [{ tile, x, y }], complete, good, bad, clash } или null. complete — уложены
+ *   все; если часть лавки ещё не видели, порядок остальных неизвестен.
+ */
+export function arrange(tiles, removed = [], check = () => ({ good: 0, bad: 0, clash: 0 })) {
+  const queues = queuesByShape(tiles);
+  let variants = [{ taken: queues.map(() => 0), was: new Floor(), now: new Floor(), laid: [], good: 0, bad: 0, clash: 0 }];
+  for (let step = 0; step < tiles.length; step++) {
+    const next = new Map();
+    for (const variant of variants) {
+      for (const longer of extend(variant, queues, removed, check)) {
+        const key = `${longer.taken}|${longer.now.busy}`;
+        if (longer.bad < HOPELESS && !(next.get(key)?.bad <= longer.bad)) next.set(key, longer);
+      }
+    }
+    if (!next.size) return step && variants.length ? { ...variants[0], complete: false } : null;
+    variants = [...next.values()].sort((a, b) => a.bad - b.bad).slice(0, MAX_VARIANTS);
+  }
+  return { ...variants[0], complete: true };
+}
+
+/** Все ящики, которые игра могла уложить следующими. */
+function extend(variant, queues, removed, check) {
+  const { taken, was, now, laid } = variant;
+  const waiting = queues.map((queue, i) => queue[taken[i]]);
+  const area = Math.min(...waiting.filter(Boolean).map(tileArea));
+  return waiting.flatMap((tile, i) => {
+    if (!tile || tileArea(tile) !== area) return [];
+    const old = was.firstSpot(tile);
+    if (old?.x !== tile.x || old.y !== tile.y) return [];
+    const next = { ...variant, taken: taken.with(i, taken[i] + 1), was: was.with(tile) };
+    if (removed.includes(tile)) return [next];
+    const placed = { ...tile, ...now.firstSpot(tile) };
+    const { good, bad, clash } = check(placed);
+    return [{
+      ...next,
+      now: now.with(placed),
+      laid: [...laid, { tile, x: placed.x, y: placed.y }],
+      good: variant.good + good,
+      bad: variant.bad + bad,
+      clash: variant.clash + clash,
+    }];
   });
 }
 
 /**
- * Ищет, какие ящики купили, если лавка теперь выглядит как visible.
- * @param tiles ящики до покупки
- * @param visible видимые сейчас ящики с настоящими рядами лавки
- * @param rows видимые ряды: { from, to }
- * @returns { laid, removed, good, bad } или null, если покупкой это не объяснить
+ * Сверяет место ящика с тем, что видно: good — он там, bad — его там нет, clash — на его
+ * месте другой ящик или пусто. Если bad без clash, ящик мог закрыть курсор.
+ * @param view { tiles, empty: Set 'x:y', from, to, sure } — ящики с настоящими рядами лавки;
+ *   sure — ящики за краем экрана, которые после покупки уже видели на новых местах
  */
-export function explainPurchase(tiles, visible, rows) {
-  const { order, complete } = packingOrder(tiles);
-  if (order.length < 5) return null;
-  const seen = new Map(visible.map(tile => [tileKey(tile), tile]));
-
-  const without = removed => {
-    const laid = pack(order.filter(tile => !removed.includes(tile)));
-    let good = 0;
-    let bad = 0;
-    for (const { tile, x, y } of laid) {
-      if (y < rows.from || y + tile.rows > rows.to) continue;
-      const now = seen.get(tileKey({ ...tile, x, y }));
-      if (now && !(now.type && tile.type && now.type !== tile.type)) good++;
-      else bad++;
-    }
-    if (complete) bad += Math.max(0, seen.size - good - bad);
-    return { laid, removed, good, bad };
+function checkWith({ tiles, empty, from, to, sure = [] }) {
+  const seen = new Map([...sure, ...tiles].map(tile => [tileKey(tile), tile]));
+  const all = [...seen.values()];
+  return placed => {
+    const now = seen.get(tileKey(placed));
+    if (now && !typesDiffer(now, placed)) return { good: 1, bad: 0, clash: 0 };
+    const taken = Boolean(now) || all.some(other => overlaps(other, placed));
+    const isVisible = placed.y >= from && placed.y + placed.rows <= to;
+    if (!isVisible && !taken && !isVacant(placed, { empty, from, to })) return { good: 0, bad: 0, clash: 0 };
+    return { good: 0, bad: 1, clash: Number(taken || isVacant(placed, { empty, from, to })) };
   };
-  const better = (a, b) => (b.bad < a.bad ? b : a);
+}
 
-  // Ящики, лежавшие в корзине, проверяем первыми; иначе перебираем по одному и парами.
-  const cart = order.filter(tile => tile.cart);
-  const single = [...(cart.length ? [cart] : []), ...cart.map(tile => [tile]), ...order.map(tile => [tile])];
-  let best = single.map(without).reduce(better);
-  for (let i = 0; best.bad > 0 && i < order.length; i++) {
-    for (let j = i + 1; j < order.length; j++) best = better(best, without([order[i], order[j]]));
+const LEVEL = { good: 0, bad: 0, clash: 0 };
+const total = (tiles, check) => tiles.map(check).reduce((sum, { good, bad, clash }) => (
+  { good: sum.good + good, bad: sum.bad + bad, clash: sum.clash + clash }), LEVEL);
+
+/**
+ * Ищет, какие ящики купили, если лавка теперь выглядит иначе.
+ *
+ * Ящики того же размера сдвигаются на место купленного, и форма лавки почти не меняется.
+ * Поэтому сверяем и подписи, и клетки, которые опустели.
+ * @param tiles ящики до покупки
+ * @param cart ключи ящиков, которые последними лежали в корзине
+ * @returns { laid, removed } или null, если покупкой это не объяснить
+ */
+export function explainPurchase(tiles, view, cart = new Set()) {
+  // При равенстве побеждает первый вариант, поэтому начинаем с того, что лежало в корзине.
+  const inCart = tiles.filter(tile => cart.has(tileKey(tile)));
+  const single = [...(inCart.length ? [inCart] : []), ...[...inCart, ...tiles].map(tile => [tile])];
+  const pairs = tiles.flatMap((tile, i) => tiles.slice(i + 1).map(other => [tile, other]));
+  const before = total(tiles, checkWith(view));
+  return findBest(tiles, single, view, before) ?? findBest(tiles, pairs, view, before);
+}
+
+/** Уточняет укладку после уже найденной покупки, когда стала видна другая часть лавки. */
+export function refinePurchase({ tiles, removed }, current, view) {
+  return findBest(tiles, [removed], view, total(current, checkWith(view)));
+}
+
+function findBest(tiles, options, view, before) {
+  if (!before.clash) return null; // ничто не противоречит прежней укладке
+  const check = checkWith(view);
+  let best = null;
+  for (const removed of options) {
+    const found = arrange(tiles, removed, check);
+    if (!found) continue;
+    const extra = found.complete ? Math.max(0, view.tiles.length + (view.sure?.length ?? 0) - found.good - found.bad) : 0;
+    const bad = found.bad + extra;
+    if (!best || bad < best.bad) best = { laid: found.laid, removed, good: found.good, bad, clash: found.clash };
+    if (best.bad === 0) break;
   }
-  return best.good >= 4 && best.bad <= Math.floor(best.good * 0.08) ? best : null;
+  // Ничто не должно противоречить новой укладке. Подсказка с ценой закрывает линии, и сетка
+  // читается неверно: тогда ждём чистого кадра. Немного ящиков может быть просто не видно.
+  const isExplained = best && best.clash === 0 && best.good >= 4 && best.bad <= Math.floor(best.good * 0.08);
+  return isExplained && best.bad < before.bad ? best : null;
 }

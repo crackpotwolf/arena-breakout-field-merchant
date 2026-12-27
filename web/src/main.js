@@ -18,6 +18,7 @@ class App {
   #odds;
   #samples; // { sounds, vision } — всё, что нужно для подключения к игре
   #session = null;
+  #recording = null; // AbortController, пока идёт запись
   #shop = NOTHING;
   #focus = null;
   #board = new BoardView({ onSelect: key => this.#select(key === this.#focus ? null : key) });
@@ -157,15 +158,28 @@ class App {
     renderDetail(entries.find(({ tile }) => tileKey(tile) === this.#focus));
   }
 
+  /** Первое нажатие начинает запись, второе останавливает и сохраняет. */
   async #record() {
-    const button = byId('record');
-    button.disabled = true;
-    try {
-      await recordSession(this.#session, left => { button.textContent = `Идёт запись, ещё ${left} с`; });
-      button.textContent = 'Записано. Записать ещё раз';
-    } catch (error) {
-      button.textContent = `Не сохранилось: ${error.message}`;
+    if (this.#recording) {
+      this.#recording.abort();
+      return;
     }
+    const button = byId('record');
+    const label = button.textContent;
+    this.#recording = new AbortController();
+    this.#recording.signal.addEventListener('abort', () => {
+      button.disabled = true;
+      button.textContent = 'Сохраняю…';
+    });
+    try {
+      const onProgress = left => { button.textContent = `Остановить запись, осталось ${left} с`; };
+      await recordSession(this.#session, { onProgress, stop: this.#recording.signal });
+      setStatus('Запись сохранена.');
+    } catch (error) {
+      setStatus(`Запись не сохранилась: ${error.message}`, 'error');
+    }
+    this.#recording = null;
+    button.textContent = label;
     button.disabled = false;
   }
 }

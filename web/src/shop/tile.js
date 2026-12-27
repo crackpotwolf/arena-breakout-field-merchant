@@ -18,3 +18,10 @@ export const overlaps = (a, b) => a.x < b.x + b.cols && b.x < a.x + a.cols
 export function cellsOf({ x, y, cols, rows }) {
   return Array.from({ length: cols * rows }, (_, i) => `${x + i % cols}:${y + Math.floor(i / cols)}`);
 }
+
+/** Пусто ли на месте ящика. Судим по рядам от from до to, остальные не видны. */
+export function isVacant(tile, { empty, from, to }) {
+  const top = Math.max(tile.y, from);
+  const rows = Math.min(tile.y + tile.rows, to) - top;
+  return rows > 0 && cellsOf({ ...tile, y: top, rows }).every(cell => empty.has(cell));
+}

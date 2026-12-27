@@ -1,5 +1,5 @@
-import { explainPurchase } from './packing.js';
-import { SHOP_ROWS, cellsOf, moveDown, overlaps, tileArea, tileKey } from './tile.js';
+import { explainPurchase, refinePurchase, typesDiffer } from './packing.js';
+import { SHOP_ROWS, cellsOf, isVacant, moveDown, overlaps, tileArea, tileKey } from './tile.js';
 
 /** Сколько одинаковых кадров подряд нужно, чтобы поверить увиденному. */
 const FRAMES = {
@@ -40,6 +40,9 @@ export class ShopMap {
     this.changed = true;
     this.waiting = null;
     this.triedPurchase = null;
+    this.lastCart = new Set(); // что последним лежало в корзине: скорее всего, это и купят
+    this.purchase = null; // последняя покупка: { tiles — ящики до неё, removed }
+    this.learned = new Map(); // что узнали после покупки: ключ → { scan, price }
     this.fresh = new Streaks();
     this.doubts = new Streaks();
     this.vacant = new Streaks();
@@ -66,12 +69,15 @@ export class ShopMap {
     const seen = shop.tiles.map(tile => moveDown(tile, offset));
     for (const tile of seen) {
       const known = this.tiles.get(tileKey(tile));
-      if (known) this.#refresh(known, tile);
-      else this.#meet(tile);
+      if (!known) this.#meet(tile);
+      else if (typesDiffer(known, tile)) this.#doubt(known, tile);
+      else this.#refresh(known, tile);
     }
+    const cart = seen.filter(tile => tile.cart).map(tileKey);
+    if (cart.length) this.lastCart = new Set(cart);
     const keys = new Set(seen.map(tileKey));
     this.fresh.keepOnly(key => keys.has(key) && !this.tiles.has(key));
-    this.#noticeSold(new Set(shop.empty.map(({ x, y }) => `${x}:${y + offset}`)));
+    this.#noticeSold(emptyCells(shop, offset));
 
     const { changed } = this;
     this.changed = false;
@@ -81,7 +87,14 @@ export class ShopMap {
   /** Запоминает звук ящика. Повтор, услышанный хуже, прежний не перебивает. */
   mark(key, sound) {
     const tile = this.tiles.get(key);
-    if (tile && !(tile.scan?.score >= sound.score)) tile.scan = sound;
+    if (tile && !(tile.scan?.score >= sound.score)) this.#learn(key, { scan: sound });
+  }
+
+  setPrice(key, price) { this.#learn(key, { price }); }
+
+  #learn(key, facts) {
+    Object.assign(this.tiles.get(key), facts);
+    this.learned.set(key, { ...this.learned.get(key), ...facts });
   }
 
   #refresh(known, tile) {
@@ -89,7 +102,17 @@ export class ShopMap {
     if (tile.rarity) this.#set(known, 'rarity', tile.rarity);
     this.#set(known, 'gone', false);
     known.cart = Boolean(tile.cart);
+    known.sure = true;
     this.vacant.drop(tileKey(known));
+    this.doubts.drop(tileKey(known));
+  }
+
+  /** На месте ящика долго видна другая подпись: это уже другой ящик, прежняя отметка неверна. */
+  #doubt(known, tile) {
+    const key = tileKey(known);
+    if (this.doubts.hit(key) < FRAMES.replaceTile) return;
+    this.doubts.drop(key);
+    this.#put(tile);
   }
 
   #set(tile, field, value) {
@@ -113,15 +136,19 @@ export class ShopMap {
     }
 
     for (const rival of rivals) this.tiles.delete(tileKey(rival));
+    this.#put(tile);
+  }
+
+  #put(tile) {
     const { x, y, cols, rows, type = null, rarity = null } = tile;
-    this.tiles.set(key, { x, y, cols, rows, type, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false });
+    this.tiles.set(tileKey(tile), { x, y, cols, rows, type, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false, sure: true });
     this.changed = true;
   }
 
-  #noticeSold(emptyCells) {
+  #noticeSold(empty) {
     for (const tile of this.present) {
       const key = tileKey(tile);
-      if (!cellsOf(tile).every(cell => emptyCells.has(cell))) this.vacant.drop(key);
+      if (!cellsOf(tile).every(cell => empty.has(cell))) this.vacant.drop(key);
       else if (this.vacant.hit(key) >= FRAMES.soldTile) {
         if (tile.scan) tile.gone = true;
         else this.tiles.delete(key);
@@ -145,7 +172,7 @@ export class ShopMap {
       return best.offset;
     }
     // Что-то не на своих местах. Если картинка устоялась, проверяем, не купили ли ящик.
-    const picture = `${hint} ${shop.tiles.map(tileKey)}`;
+    const picture = `${hint} ${shop.tiles.map(tile => `${tileKey(tile)} ${tile.type}`)}`;
     const frames = this.#steady(picture);
     if (frames >= FRAMES.purchase && this.triedPurchase !== picture) {
       this.triedPurchase = picture;
@@ -172,21 +199,38 @@ export class ShopMap {
     let wrong = 0;
     for (const tile of shop.tiles) {
       const placed = moveDown(tile, offset);
-      if (this.tiles.has(tileKey(placed))) same++;
-      else if (present.some(known => overlaps(known, placed))) wrong++;
+      const known = this.tiles.get(tileKey(placed));
+      if (known && !typesDiffer(known, tile)) same++;
+      else if (known) wrong++;
+      else if (present.some(other => overlaps(other, placed))) wrong++;
     }
+    const view = { empty: emptyCells(shop, offset), from: offset, to: offset + shop.rows };
+    wrong += present.filter(tile => isVacant(tile, view)).length;
     return { offset, same, wrong, score: same - 3 * wrong };
   }
 
   /** Игра уложила ящики заново после покупки: переносим отметки и цены на новые места. */
   #repack(shop, offset) {
-    const visible = shop.tiles.map(tile => moveDown(tile, offset));
-    const result = explainPurchase(this.present, visible, { from: offset, to: offset + shop.rows });
-    if (!result || result.good <= this.#compare(shop, offset).same) return false;
+    const view = {
+      tiles: shop.tiles.map(tile => moveDown(tile, offset)),
+      empty: emptyCells(shop, offset),
+      from: offset,
+      to: offset + shop.rows,
+    };
+    const tiles = this.present;
+    const sure = tiles.filter(tile => tile.sure && (tile.y < view.from || tile.y + tile.rows > view.to));
+    const refined = this.purchase && refinePurchase(this.purchase, tiles, { ...view, sure });
+    const result = refined || explainPurchase(tiles, view, this.lastCart);
+    if (!result) return false;
+    if (!refined) {
+      this.purchase = { tiles, removed: result.removed };
+      this.learned.clear();
+    }
     this.tiles = new Map(result.laid.map(({ tile, x, y }) => {
-      const moved = { ...tile, x, y, cart: false };
-      return [tileKey(moved), moved];
+      const key = tileKey({ ...tile, x, y });
+      return [key, { ...tile, x, y, cart: false, sure: false, ...(refined && this.learned.get(key)) }];
     }));
+    this.lastCart.clear();
     this.vacant.clear();
     this.doubts.clear();
     this.waiting = null;
@@ -200,6 +244,8 @@ export class ShopMap {
     return ++this.waiting.frames;
   }
 }
+
+const emptyCells = ({ empty }, offset) => new Set(empty.map(({ x, y }) => `${x}:${y + offset}`));
 
 /** Ряд лавки, который сейчас первый на экране, по ползунку прокрутки. null — ползунка не видно. */
 function rowFromScroll({ scroll, top, bottom, cell, phase }) {
