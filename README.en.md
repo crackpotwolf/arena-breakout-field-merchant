@@ -1,33 +1,66 @@
+<div align="center">
+
+<img src="web/assets/icon.svg" width="88" alt="">
+
 # LootSense
 
-**Arena Breakout: Infinite Field Merchant helper**
+**See what is inside the Field Merchant's crates in Arena Breakout: Infinite before you buy**
 
-[Инструкция на русском](README.md) · **English**
+### [▶ Open LootSense](https://crackpotwolf.github.io/arena-breakout-field-merchant/)
 
-Shows what may be inside the Field Merchant's mystery crates in Arena Breakout: Infinite, and whether a crate is worth its price. It listens to the crate sound and looks at the game window. It does not touch the game and sends nothing to the internet.
+Runs right in Chrome or Edge on a computer, nothing to install
 
-> **English game client: experimental.** The program knows the Russian crate names and learns names in other languages from crate prices as you hover over crates. This was checked on recordings with the Russian names switched off, not yet on a real English client.
+[Русский](README.md) · **English**
+
+<img src=".github/images/main-en.png" alt="Merchant map: each crate shows its likely contents and profit">
+
+</div>
+
+## What it does
+
+- **Recognises contents by sound.** Drag a crate and see which items may be inside, with the chance of each.
+- **Works out the profit.** It reads the crate price and shows whether the crate pays off on average.
+- **Marks the two best crates**, because you can buy only two per raid.
+- **Draws the whole stock on one map** and keeps your marks even when crates move after a purchase.
+- **Keeps a purchase log** with your spending and result.
+- **Opens a small window over the game** if you have a single monitor.
+
+<table>
+<tr>
+<td width="50%" align="center"><img src=".github/images/crate-en.png" alt="Chance of every item in a crate"><br><b>Chance of every item</b></td>
+<td width="50%" align="center"><img src=".github/images/purchases-en.png" alt="Purchases and the total"><br><b>Purchase log</b></td>
+</tr>
+</table>
 
 ## How to use
-1. Install [Node.js](https://nodejs.org) 22 or newer and run `node server.mjs`, or open `Запустить.bat` on Windows. Keep the console window open.
-2. Open `http://localhost:5300` in Chrome or Edge on a computer. Choose your map and raid mode and press **“Listen to the game”**. Pick the game window and make sure system audio sharing is on.
-3. Open the Field Merchant. Hover over a crate, wait for the price tooltip, then drag the crate. Go on to the next one: there is nothing else to press.
 
-Numbers 1 and 2 mark the best crates to buy: you can buy only two per raid. Turn on the bell to hear a quiet sound when one is found. Purchases are logged in your browser. With a single monitor, open the small window over the game (borderless window mode).
+1. Open **[LootSense](https://crackpotwolf.github.io/arena-breakout-field-merchant/)** and choose your map and mode.
+2. Press **“Listen to the game”**, pick the game window and make sure “Also share system audio” is on.
+3. Open the merchant. Hover over a crate, wait for the price and drag it. Go on to the next one: there is nothing else to press.
 
 ## Colours
-- Green: worth it on average, the contents cost more than the crate.
-- Dark grey with a picture: checked, not worth it on average.
-- Bluish: sound recognised, crate price not read yet.
-- Red border: at least a 1% chance of a red item.
-- No picture: not checked yet.
+
+| Crate | Meaning |
+|---|---|
+| 🟩 green | worth it on average |
+| ⬛ grey | not worth it on average |
+| 🟦 bluish | price not read yet |
+| 🟥 red border | at least a 1% chance of a red item |
 
 The number on a crate is the average profit over many purchases, not a promise.
 
-## Known limits
-- 10 of 19 crate names are learned from prices instead of being known from the start.
-- 1366×768 screens are not reliable.
-- The drop table is from 26 November 2026 and does not update itself.
+## Questions
 
-## Credits and disclaimer
-The code is written from scratch. Sounds, pictures and item names belong to the game; the drop table comes from abibuilder.com. This project is not affiliated with Morefun Studios or Tencent. Use it at your own risk: there is no guarantee that the game's developers approve of such helpers.
+**Is this a cheat?** It does not read game memory, change game files or press anything for you. It sees and hears only what you share with the browser. The game's developers have not approved it, so use it at your own risk.
+
+**Where do the picture and sound go?** Nowhere. Everything runs on your computer.
+
+**No sound?** Turn on “Also share system audio” in Chrome's sharing window.
+
+**Does it work with the English client?** It should: the program learns unfamiliar crate names from their prices. This has not been checked on a real English client yet.
+
+**How accurate are the odds?** The drop table is from 26 November 2026. If the game has changed it since, the odds may differ. On 1366×768 screens some crates may be missed.
+
+## Credits
+
+The code is written from scratch. Sounds, pictures and item names belong to the game; the drop table comes from abibuilder.com. This is an unofficial project, not affiliated with Morefun Studios or Tencent.
