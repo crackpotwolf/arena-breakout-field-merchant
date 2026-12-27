@@ -1,0 +1,29 @@
+.list { display: grid; gap: 4px; padding: 0; list-style: none; }
+.list-empty { color: var(--dim); }
+.list-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.list-row:hover { border-color: var(--line); }
+.list-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.detail { padding: 14px 16px; background: var(--panel); border-radius: 8px; }
+.detail p { margin-bottom: 6px; }
+.detail-items { display: grid; gap: 4px; max-height: 340px; margin-top: 10px; padding: 0; overflow: auto; list-style: none; }
+.detail-items li {
+  display: grid;
+  grid-template-columns: 34px 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.detail-items img { width: 34px; height: 34px; object-fit: contain; }
+.detail-items [data-rarity="6"] .item-name { color: var(--red-text); }
+.detail-items [data-rarity="5"] .item-name { color: var(--gold-text); }

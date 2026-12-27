@@ -1,0 +1,212 @@
+import { explainPurchase } from './packing.js';
+import { SHOP_ROWS, cellsOf, moveDown, overlaps, tileArea, tileKey } from './tile.js';
+
+/** Сколько одинаковых кадров подряд нужно, чтобы поверить увиденному. */
+const FRAMES = {
+  firstLook: 6, // первая сетка, если лавка уже прокручена
+  purchase: 6, // ящики не на местах: проверить, не купили ли что-то
+  newShop: 7, // ничего знакомого: другая лавка
+  newTile: 3,
+  newUnnamedTile: 30, // курсор над пустой клеткой похож на подпись
+  replaceTile: 40, // подсказка с ценой закрывает линии между ящиками
+  soldTile: 25, // на месте ящика пустые клетки
+};
+
+/** Считает, сколько раз подряд встретилось событие. */
+class Streaks {
+  #counts = new Map();
+  hit(key) {
+    const count = (this.#counts.get(key) ?? 0) + 1;
+    this.#counts.set(key, count);
+    return count;
+  }
+  drop(key) { this.#counts.delete(key); }
+  keepOnly(test) { for (const key of this.#counts.keys()) if (!test(key)) this.#counts.delete(key); }
+  clear() { this.#counts.clear(); }
+}
+
+/**
+ * Карта всей лавки. Собирается по частям, пока игрок листает, и помнит звук и цену
+ * каждого ящика, даже если игра уложила их заново.
+ */
+export class ShopMap {
+  constructor() { this.clear(); }
+
+  clear() {
+    /** Ключ → ящик { x, y, cols, rows, type, rarity, cart, price, scan, gone }. */
+    this.tiles = new Map();
+    this.offset = null; // ряд лавки, который сейчас первый на экране
+    this.view = null;
+    this.changed = true;
+    this.waiting = null;
+    this.triedPurchase = null;
+    this.fresh = new Streaks();
+    this.doubts = new Streaks();
+    this.vacant = new Streaks();
+  }
+
+  get height() {
+    return Math.max(0, ...[...this.tiles.values()].map(tile => tile.y + tile.rows));
+  }
+
+  /** Ящики, которые ещё не купили. */
+  get present() {
+    return [...this.tiles.values()].filter(tile => !tile.gone);
+  }
+
+  /** Дополняет карту тем, что видно на кадре. Возвращает true, если что-то изменилось. */
+  update(shop) {
+    if (shop.tiles.length < 3) return false;
+    const offset = this.#locate(shop);
+    if (offset === null) return false;
+    if (offset !== this.offset) this.changed = true;
+    this.offset = offset;
+    this.view = { from: offset - shop.phase / shop.cell, rows: (shop.bottom - shop.top) / shop.cell };
+
+    const seen = shop.tiles.map(tile => moveDown(tile, offset));
+    for (const tile of seen) {
+      const known = this.tiles.get(tileKey(tile));
+      if (known) this.#refresh(known, tile);
+      else this.#meet(tile);
+    }
+    const keys = new Set(seen.map(tileKey));
+    this.fresh.keepOnly(key => keys.has(key) && !this.tiles.has(key));
+    this.#noticeSold(new Set(shop.empty.map(({ x, y }) => `${x}:${y + offset}`)));
+
+    const { changed } = this;
+    this.changed = false;
+    return changed;
+  }
+
+  /** Запоминает звук ящика. Повтор, услышанный хуже, прежний не перебивает. */
+  mark(key, sound) {
+    const tile = this.tiles.get(key);
+    if (tile && !(tile.scan?.score >= sound.score)) tile.scan = sound;
+  }
+
+  #refresh(known, tile) {
+    if (tile.type && !known.type) this.#set(known, 'type', tile.type);
+    if (tile.rarity) this.#set(known, 'rarity', tile.rarity);
+    this.#set(known, 'gone', false);
+    known.cart = Boolean(tile.cart);
+    this.vacant.drop(tileKey(known));
+  }
+
+  #set(tile, field, value) {
+    if (tile[field] === value) return;
+    tile[field] = value;
+    this.changed = true;
+  }
+
+  #meet(tile) {
+    const key = tileKey(tile);
+    const rivals = [...this.tiles.values()].filter(other => overlaps(other, tile));
+    const present = rivals.filter(other => !other.gone);
+    if (present.some(other => other.scan)) return;
+
+    const named = tile.type || tileArea(tile) > 1;
+    const age = this.fresh.hit(key);
+    if (this.tiles.size && age < (named ? FRAMES.newTile : FRAMES.newUnnamedTile)) return;
+    if (present.length) {
+      if (this.doubts.hit(key) < FRAMES.replaceTile) return;
+      this.doubts.drop(key);
+    }
+
+    for (const rival of rivals) this.tiles.delete(tileKey(rival));
+    const { x, y, cols, rows, type = null, rarity = null } = tile;
+    this.tiles.set(key, { x, y, cols, rows, type, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false });
+    this.changed = true;
+  }
+
+  #noticeSold(emptyCells) {
+    for (const tile of this.present) {
+      const key = tileKey(tile);
+      if (!cellsOf(tile).every(cell => emptyCells.has(cell))) this.vacant.drop(key);
+      else if (this.vacant.hit(key) >= FRAMES.soldTile) {
+        if (tile.scan) tile.gone = true;
+        else this.tiles.delete(key);
+        this.changed = true;
+      }
+    }
+  }
+
+  /**
+   * Где в лавке находится то, что видно. Главное — совпадение ящиков с уже известными.
+   * Ползунок может прочитаться неверно, поэтому он решает, только когда сравнить не с чем.
+   */
+  #locate(shop) {
+    const hint = rowFromScroll(shop);
+    const near = hint ?? 0;
+    if (!this.tiles.size) return near === 0 || this.#steady(`first ${near}`) >= FRAMES.firstLook ? near : null;
+
+    const best = this.#bestMatch(shop, near);
+    if (best?.wrong === 0) {
+      this.waiting = null;
+      return best.offset;
+    }
+    // Что-то не на своих местах. Если картинка устоялась, проверяем, не купили ли ящик.
+    const picture = `${hint} ${shop.tiles.map(tileKey)}`;
+    const frames = this.#steady(picture);
+    if (frames >= FRAMES.purchase && this.triedPurchase !== picture) {
+      this.triedPurchase = picture;
+      const moved = [...new Set([near, best?.offset ?? 0, 0])].find(offset => this.#repack(shop, offset));
+      if (moved !== undefined) return moved;
+    }
+    if (best) return best.offset;
+    if (hint === null || frames < FRAMES.newShop) return null;
+    const { same, wrong } = this.#compare(shop, near);
+    if (wrong > same) this.clear(); // на том же месте другие ящики
+    return near;
+  }
+
+  #bestMatch(shop, near) {
+    const distance = ({ offset }) => Math.abs(offset - near);
+    return Array.from({ length: SHOP_ROWS }, (_, offset) => this.#compare(shop, offset))
+      .filter(({ same, wrong }) => same >= Math.min(3, shop.tiles.length) && wrong <= Math.max(1, same * 0.25))
+      .sort((a, b) => b.score - a.score || distance(a) - distance(b))[0];
+  }
+
+  #compare(shop, offset) {
+    const { present } = this;
+    let same = 0;
+    let wrong = 0;
+    for (const tile of shop.tiles) {
+      const placed = moveDown(tile, offset);
+      if (this.tiles.has(tileKey(placed))) same++;
+      else if (present.some(known => overlaps(known, placed))) wrong++;
+    }
+    return { offset, same, wrong, score: same - 3 * wrong };
+  }
+
+  /** Игра уложила ящики заново после покупки: переносим отметки и цены на новые места. */
+  #repack(shop, offset) {
+    const visible = shop.tiles.map(tile => moveDown(tile, offset));
+    const result = explainPurchase(this.present, visible, { from: offset, to: offset + shop.rows });
+    if (!result || result.good <= this.#compare(shop, offset).same) return false;
+    this.tiles = new Map(result.laid.map(({ tile, x, y }) => {
+      const moved = { ...tile, x, y, cart: false };
+      return [tileKey(moved), moved];
+    }));
+    this.vacant.clear();
+    this.doubts.clear();
+    this.waiting = null;
+    this.changed = true;
+    return true;
+  }
+
+  /** Сколько кадров подряд держится одна и та же картинка. */
+  #steady(picture) {
+    if (this.waiting?.picture !== picture) this.waiting = { picture, frames: 0 };
+    return ++this.waiting.frames;
+  }
+}
+
+/** Ряд лавки, который сейчас первый на экране, по ползунку прокрутки. null — ползунка не видно. */
+function rowFromScroll({ scroll, top, bottom, cell, phase }) {
+  if (!scroll) return null;
+  const travel = 1 - (scroll.to - scroll.from);
+  if (travel < 0.02) return 0;
+  const hiddenRows = SHOP_ROWS - (bottom - top) / cell;
+  const row = Math.max(0, scroll.from - 0.003) / travel * hiddenRows + phase / cell;
+  return Math.max(0, Math.round(row));
+}

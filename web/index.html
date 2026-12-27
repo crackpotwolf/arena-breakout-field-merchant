@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Что лежит в ящиках полевого торговца Arena Breakout: Infinite и окупится ли покупка">
+  <title>Полевой торговец</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/layout.css">
+  <link rel="stylesheet" href="styles/board.css">
+  <link rel="stylesheet" href="styles/panels.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Полевой торговец</h1>
+    <label class="raid">Рейд
+      <select id="raid"><option value="">Любая карта</option></select>
+    </label>
+    <button id="listen" class="button-main" type="button" disabled>Слушать игру</button>
+    <p id="status" class="status" role="status" data-kind="wait">Загружаю звуки…</p>
+    <div class="meter" title="Громкость звука игры"><span id="meter"></span></div>
+  </header>
+
+  <main class="page">
+    <section class="shop" aria-label="Лавка торговца">
+      <p id="hint" class="hint" hidden></p>
+      <ol id="guide" class="guide">
+        <li>Выберите рейд.</li>
+        <li>Нажмите «Слушать игру», выберите окно игры и проверьте, что включено «Поделиться с аудио в системе».</li>
+        <li>Откройте торговца. Наведите на ящик, дождитесь цены и перетащите его. Дальше следующий — нажимать больше ничего не нужно.</li>
+      </ol>
+      <ul id="legend" class="legend" hidden>
+        <li data-kind="good">окупается</li>
+        <li data-kind="bad">не окупается</li>
+        <li data-kind="unknown">цена не прочитана</li>
+        <li data-red>шанс красного от 1%</li>
+      </ul>
+      <div id="board" class="board" hidden></div>
+    </section>
+
+    <aside class="side">
+      <section id="detail" class="detail" hidden></section>
+      <section>
+        <h2>Лучшие из проверенных</h2>
+        <ul id="best" class="list"></ul>
+      </section>
+      <section>
+        <h2>Что проверить дальше</h2>
+        <ul id="next" class="list"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="bottom">
+    <button id="reset" class="button-plain" type="button">Очистить лавку</button>
+    <button id="record" class="button-plain" type="button" hidden>Записать 25 секунд для настройки</button>
+    <span>Всё считается на этом компьютере. Программа ничего не отправляет.</span>
+  </footer>
+</body>
+</html>

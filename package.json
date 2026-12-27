@@ -1,0 +1,12 @@
+{
+  "name": "arena-breakout-field-merchant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Что лежит в ящиках полевого торговца Arena Breakout: Infinite — по звуку и картинке",
+  "keywords": ["arena-breakout-infinite", "arena-breakout", "field-merchant", "mystery-crate", "loot"],
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": { "node": ">=22" }
+}
