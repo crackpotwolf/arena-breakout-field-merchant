@@ -31,7 +31,8 @@ export class Odds {
 
   /**
    * Что может быть в ящике.
-   * @param tile ящик: { cols, rows, type, price, rarity, scan }
+   * @param tile ящик: { cols, rows, type, price, cost, rarity, scan }. В таблице ищем обычную
+   *   цену price, а выгоду считаем от cost — сколько платить на самом деле
    * @param profile таблица рейда или null
    * @param bestQuality лучшее качество загадочных грузов, если игра его написала
    * @returns null, если с таблицей ничего не сошлось. profit есть, только когда известна цена.
@@ -39,7 +40,7 @@ export class Odds {
   judge(tile, profile = null, bestQuality = null) {
     const sounds = soundsOf(tile.scan);
     const noRed = Boolean(bestQuality) && bestQuality !== 'red' && MYSTERY.has(tile.type);
-    const key = [tile.cols, tile.rows, tile.type, tile.price, tile.rarity, sounds, profile, noRed].join('|');
+    const key = [tile.cols, tile.rows, tile.type, tile.price, tile.cost, tile.rarity, sounds, profile, noRed].join('|');
     if (!this.#cache.has(key)) this.#cache.set(key, this.#compute(tile, sounds, profile, noRed));
     return this.#cache.get(key);
   }
@@ -61,7 +62,7 @@ export class Odds {
       const calm = noRed ? possible.filter(({ item }) => item.rarity < RED) : possible;
       const redRemoved = calm.length > 0 && calm.length < possible.length;
       return summarize(redRemoved ? calm : possible, {
-        price: tile.price,
+        cost: tile.cost ?? tile.price,
         redRemoved,
         typeConflict: Boolean(tile.type) && !use.type,
         priceConflict: Boolean(tile.price) && !use.price,
@@ -93,7 +94,7 @@ function soundsOf(scan) {
   return second && second.score > scan.score * CLOSE_SECOND ? [scan.id, second.id] : [scan.id];
 }
 
-function summarize(found, { price, ...flags }) {
+function summarize(found, { cost, ...flags }) {
   const total = sum(found, ({ weight }) => weight);
   const items = found.map(({ item, weight }) => ({ ...item, chance: weight / total }))
     .sort((a, b) => b.rarity - a.rarity || b.chance - a.chance);
@@ -107,11 +108,11 @@ function summarize(found, { price, ...flags }) {
     high: Math.max(...prices),
   };
   // Если цена не сошлась с таблицей, выгоду не обещаем.
-  if (!price || flags.priceConflict) return result;
+  if (!cost || flags.priceConflict) return result;
   return {
     ...result,
-    profit: result.value - price,
-    luck: sum(items.filter(item => item.price > price), item => item.chance),
+    profit: result.value - cost,
+    luck: sum(items.filter(item => item.price > cost), item => item.chance),
   };
 }
 

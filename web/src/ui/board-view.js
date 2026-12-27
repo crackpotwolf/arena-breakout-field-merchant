@@ -88,9 +88,9 @@ function describe(tile, verdict, rank) {
     rank,
     kind: profit === undefined ? 'unknown' : isWorthIt(verdict) ? 'good' : 'bad',
     red: hasRed && percent(red),
-    sum: (!hasRed || tile.cols > 1) && (profit === undefined ? shortMoney(value) : shortGain(profit)),
+    sum: (!hasRed || tile.cols > 1) && (profit === undefined ? `≈ ${shortMoney(value)}` : shortGain(profit)), // «≈» — это цена содержимого, а не выгода
     items: items.slice(0, tileArea(tile) > 2 ? 2 : 1).map(({ id }) => id),
-    title: `${name}\n${t.tile.tip({ red: percent(red), value: money(value), price: tile.price && money(tile.price) })}${rank ? `\n${t.tile.rank(rank)}` : ''}`,
+    title: `${name}\n${t.tile.tip({ red: percent(red), value: money(value), price: tile.price && money(tile.cost ?? tile.price) })}${rank ? `\n${t.tile.rank(rank)}` : ''}`,
   };
 }
 
@@ -98,7 +98,7 @@ function createTile(tile, key, { gone, rank, type, kind, red, sum, items, title 
   const content = items
     ? [
       element('span', { className: 'tile-items' }, ...items.map(id => itemImage({ id }))),
-      element('span', { className: 'tile-sum' }, red ? element('span', { className: 'red' }, red) : null, sum ? element('span', {}, sum) : null),
+      element('span', { className: 'tile-sum' }, sum ? element('span', {}, sum) : null, red ? element('span', { className: 'red' }, red) : null),
     ]
     : [element('span', { className: 'tile-type' }, type)];
   const node = element('button', { type: 'button', className: 'tile', title, dataset: { key, kind, red: Boolean(red), gone, rank } },

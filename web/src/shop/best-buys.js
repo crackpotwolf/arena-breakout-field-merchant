@@ -1,14 +1,14 @@
-/** Столько ящиков можно купить у торговца за рейд. */
-export const BUYS_PER_RAID = 2;
+/** Столько ящиков можно купить за рейд, пока не прочитали число на кнопке «Купить (2/3)». */
+export const USUAL_BUYS = 2;
 /** Меньшую выгоду не считаем. */
 export const NOTABLE_PROFIT = 1000;
 
 export const isWorthIt = verdict => verdict?.profit >= NOTABLE_PROFIT;
 
-/** Самые выгодные из проверенных ящиков — столько, сколько ещё можно купить. */
-export function bestBuys(entries, bought = 0) {
+/** Самые выгодные из проверенных ящиков. count — сколько ещё можно купить. */
+export function bestBuys(entries, count = USUAL_BUYS) {
   return entries
     .filter(({ tile, verdict }) => tile.scan && !tile.gone && isWorthIt(verdict))
     .sort((a, b) => b.verdict.profit - a.verdict.profit)
-    .slice(0, Math.max(0, BUYS_PER_RAID - bought));
+    .slice(0, Math.max(0, count));
 }

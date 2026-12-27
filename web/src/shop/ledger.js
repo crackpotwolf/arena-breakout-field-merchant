@@ -15,11 +15,11 @@ export class Ledger {
     this.entries = read(store);
   }
 
-  add({ type, cols, rows, price }, verdict) {
+  add({ type, cols, rows, price, cost }, verdict) {
     const items = verdict?.items.map(item => ({ id: item.id, price: item.price })) ?? [];
     const item = items.length === 1 ? items[0].id : null;
     const id = Math.max(0, ...this.entries.map(entry => entry.id)) + 1;
-    this.entries = [{ id, type, cols, rows, price, value: verdict?.value ?? null, items, item }, ...this.entries].slice(0, LIMIT);
+    this.entries = [{ id, type, cols, rows, price: cost ?? price, value: verdict?.value ?? null, items, item }, ...this.entries].slice(0, LIMIT);
     this.#save();
   }
 

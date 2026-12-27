@@ -1,5 +1,6 @@
 const BEFORE = 550; // мс: курсор уже был на ящике до звука
 const AFTER = 180;
+const AT_ONCE = 150; // курсор на ящике в сам момент звука
 const SETTLE = 220; // ждём, чтобы увидеть и кадры сразу после звука
 const MEMORY = 60; // кадров
 
@@ -22,11 +23,22 @@ export class SoundMatcher {
     return ready.map(sound => ({ sound, key: this.#tileAt(sound.time) }));
   }
 
-  /** Каждый кадр голосует за свой ящик; чем ближе к звуку, тем весомее голос. */
+  /**
+   * Ящик, который был под курсором. Если мышь быстро пронеслась с одного на другой и в сам
+   * момент звука курсора не видно, не гадаем: неверная отметка хуже пропущенной.
+   */
   #tileAt(time) {
+    const winner = this.#vote(time, AFTER);
+    const before = this.#vote(time, 0);
+    const isSeen = this.#looks.some(look => look.hover && look.time <= time && look.time > time - AT_ONCE);
+    return before && before !== winner && !isSeen ? null : winner;
+  }
+
+  /** Каждый кадр голосует за свой ящик; чем ближе к звуку, тем весомее голос. */
+  #vote(time, after) {
     const votes = new Map();
     for (const look of this.#looks) {
-      if (!look.hover || look.time < time - BEFORE || look.time > time + AFTER) continue;
+      if (!look.hover || look.time < time - BEFORE || look.time > time + after) continue;
       const weight = 1 / (1 + Math.abs(look.time - time) / 120);
       votes.set(look.hover, (votes.get(look.hover) ?? 0) + weight);
     }

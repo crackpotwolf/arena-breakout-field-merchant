@@ -32,11 +32,12 @@ function describe(tile, verdict) {
   ];
 }
 
-function deal({ price }, { profit, luck, priceConflict }) {
+function deal({ price, cost }, { profit, luck, priceConflict }) {
   if (priceConflict) return dim(t.detail.priceConflict);
+  const paid = cost ?? price;
   if (!price) return dim(t.detail.noPrice);
   return line(
-    `${t.detail.price(money(price))} `,
+    `${t.detail.price(money(paid), paid < price && money(price))} `,
     element('strong', { className: profit > 0 ? 'plus' : 'minus' }, gain(profit)),
     element('br'),
     t.detail.luck(percent(luck)),

@@ -8,40 +8,86 @@ const MIN_SCORE = 0.72;
 const PANEL = 32; // фон подсказки темнее
 const CORNER = 120; // её уголки светлее
 
-/** Читает цену ящика из подсказки, которая появляется у курсора. */
+/** Зачёркнутую цену подбираем из известных, поэтому хватает и среднего сходства. */
+const MIN_STRUCK_SCORE = 0.6;
+/** Скидок больше половины не бывает. */
+const MIN_DISCOUNTED = 0.5;
+
+/**
+ * Читает цену ящика из подсказки, которая появляется у курсора.
+ * Со скидкой там две цены: «27 000 ~~30 000~~».
+ */
 export class PriceReader {
   #digits;
   #prices;
 
   /**
    * @param digits образцы цифр [{ digit, ratio, shape }]
-   * @param prices все цены, которые бывают в игре: по ним проверяем прочитанное
+   * @param prices все обычные цены, которые бывают в игре: по ним проверяем прочитанное
    */
   constructor(digits, prices) {
-    this.#digits = digits.map(({ digit, ratio, shape }) => ({ digit, ratio, shape: centered(shape) }));
+    this.#digits = digits.map(({ digit, ratio, shape }) => ({ digit, ratio, raw: shape, shape: centered(shape) }));
     this.#prices = new Set(prices);
   }
 
-  /** Цена ящика под курсором или null. */
+  /** { price — обычная цена, cost — сколько платить } или null, если цену не разобрать. */
   read(picture, shop, tile) {
     const tip = findTip(picture, shop, tile);
     if (!tip) return null;
     const k = detailScale(shop);
-    const area = {
+    const line = {
       left: Math.round(tip.x + 49 * k),
-      right: Math.min(picture.width, Math.round(tip.x + 150 * k)),
+      right: Math.min(picture.width, Math.round(tip.x + 225 * k)),
       top: Math.round(tip.y + 45 * k),
       bottom: Math.round(tip.y + 69 * k),
     };
-    const glyphs = withoutCommas(cutGlyphs(picture, area, 14 * k));
-    if (glyphs.length < 4 || glyphs.length > 6 || glyphs.at(-1).right >= area.right - 1) return null;
-    const digits = glyphs.map(glyph => this.#recognise(glyph));
-    if (digits.includes(null)) return null;
-    const price = Number(digits.join(''));
-    return this.#prices.has(price) ? price : null;
+    const strike = findStrike(picture, line, 30 * k);
+    const right = strike ? strike.left - 1 : Math.min(line.right, Math.round(tip.x + 150 * k));
+    const cost = this.#readNumber(picture, { ...line, right }, 14 * k);
+    if (cost === null) return null;
+    if (!strike) return this.#prices.has(cost) ? { price: cost, cost } : null;
+    const price = this.#readStruck(picture, line, strike, 14 * k, cost);
+    return price && { price, cost };
   }
 
-  #recognise({ ratio, shape }) {
+  #readNumber(picture, area, maxGap) {
+    const glyphs = withoutCommas(cutGlyphs(picture, area, maxGap));
+    if (glyphs.length < 4 || glyphs.length > 6 || glyphs.at(-1).right >= area.right - 1) return null;
+    const digits = glyphs.map(glyph => this.recognise(glyph));
+    return digits.includes(null) ? null : Number(digits.join(''));
+  }
+
+  /** Обычная цена зачёркнута: стираем черту и ищем, какая из известных цен больше похожа. */
+  #readStruck({ gray, width }, line, strike, maxGap, cost) {
+    const clean = { gray: gray.slice(line.top * width, line.bottom * width), width };
+    clean.gray.fill(strike.background, (strike.top - line.top) * width, (strike.bottom - line.top) * width);
+    const area = { left: strike.left, right: Math.min(width, strike.right + 1), top: 0, bottom: line.bottom - line.top };
+    const glyphs = withoutCommas(cutGlyphs(clean, area, maxGap));
+    let best = { score: MIN_STRUCK_SCORE, price: null };
+    for (const price of this.#prices) {
+      const digits = String(price);
+      if (price <= cost || cost < price * MIN_DISCOUNTED || digits.length !== glyphs.length) continue;
+      const scores = glyphs.map((glyph, i) => this.#likenessUnderStrike(glyph, digits[i], strike, line.top));
+      const score = scores.reduce((sum, value) => sum + value, 0) / scores.length;
+      if (score > best.score) best = { score, price };
+    }
+    return best.price;
+  }
+
+  /** Сравнивает цифру с образцом без строк, по которым прошла черта. */
+  #likenessUnderStrike({ top, height, shape }, digit, strike, lineTop) {
+    const from = Math.floor((strike.top - lineTop - top) / height * DIGIT_HEIGHT) - 1;
+    const to = Math.ceil((strike.bottom - lineTop - top) / height * DIGIT_HEIGHT) + 1;
+    const visible = values => centered(Float32Array.from(values).filter((_, i) => {
+      const row = Math.floor(i / DIGIT_WIDTH);
+      return row < from || row >= to;
+    }));
+    const seen = visible(shape);
+    return Math.max(...this.#digits.filter(sample => String(sample.digit) === digit).map(sample => likeness(seen, visible(sample.raw))));
+  }
+
+  /** Цифра строкой или числом, как в образцах, либо null. */
+  recognise({ ratio, shape }) {
     const picture = centered(shape);
     let best = { score: MIN_SCORE, digit: null };
     for (const sample of this.#digits) {
@@ -50,6 +96,34 @@ export class PriceReader {
     }
     return best.digit;
   }
+}
+
+/** Черта через старую цену: светлая линия намного длиннее любой цифры. null — черты нет. */
+function findStrike({ gray, width }, { left, right, top, bottom }, minLength) {
+  let high = 0;
+  let low = 255;
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
+      high = Math.max(high, gray[y * width + x]);
+      low = Math.min(low, gray[y * width + x]);
+    }
+  }
+  const threshold = low + (high - low) * 0.3;
+  let strike = null;
+  for (let y = top; y < bottom; y++) {
+    let start = left;
+    for (let x = left; x <= right; x++) {
+      if (x < right && gray[y * width + x] > threshold) continue;
+      if (x - start >= minLength) {
+        strike ??= { left: start, right: x, top: y, bottom: y, background: low };
+        strike.left = Math.min(strike.left, start);
+        strike.right = Math.max(strike.right, x);
+        strike.bottom = y + 1;
+      }
+      start = x + 1;
+    }
+  }
+  return strike;
 }
 
 /** В английской игре разряды отделяет запятая: «100,000». Она намного ниже цифр. */
@@ -128,6 +202,7 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap)
     while (!rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
     glyphs.push({
       right: box.right,
+      top: box.top,
       height: box.bottom - box.top,
       ratio: (box.right - box.left) / (box.bottom - box.top),
       shape: resample(gray, width, box).map(value => Math.min(1, Math.max(0, (value - low) / (high - low)))),

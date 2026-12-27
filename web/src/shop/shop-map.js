@@ -33,7 +33,7 @@ export class ShopMap {
   constructor() { this.clear(); }
 
   clear() {
-    /** Ключ → ящик { x, y, cols, rows, type, rarity, cart, price, scan, gone }. */
+    /** Ключ → ящик { x, y, cols, rows, type, rarity, cart, price, cost, scan, gone }. price — обычная цена, cost — со скидкой. */
     this.tiles = new Map();
     this.offset = null; // ряд лавки, который сейчас первый на экране
     this.view = null;
@@ -44,7 +44,7 @@ export class ShopMap {
     this.purchase = null; // последняя покупка: { tiles — ящики до неё, removed }
     this.bought = []; // всё, что купили в этой лавке
     this.sawBottom = false; // видели пустые ряды под последним ящиком
-    this.learned = new Map(); // что узнали после покупки: ключ → { scan, price }
+    this.learned = new Map(); // что узнали после покупки: ключ → { scan, price, cost }
     this.fresh = new Streaks();
     this.doubts = new Streaks();
     this.vacant = new Streaks();
@@ -68,10 +68,11 @@ export class ShopMap {
     this.offset = offset;
     this.view = { from: offset - shop.phase / shop.cell, rows: (shop.bottom - shop.top) / shop.cell };
 
+    const isFirstLook = !this.tiles.size;
     const seen = shop.tiles.map(tile => moveDown(tile, offset));
     for (const tile of seen) {
       const known = this.tiles.get(tileKey(tile));
-      if (!known) this.#meet(tile);
+      if (!known) this.#meet(tile, isFirstLook);
       else if (typesDiffer(known, tile)) this.#doubt(known, tile);
       else this.#refresh(known, tile);
     }
@@ -96,7 +97,8 @@ export class ShopMap {
     if (tile && !(tile.scan?.score >= sound.score)) this.#learn(key, { scan: sound });
   }
 
-  setPrice(key, price) { this.#learn(key, { price }); }
+  /** @param prices { price, cost } */
+  setPrice(key, prices) { this.#learn(key, prices); }
 
   #learn(key, facts) {
     Object.assign(this.tiles.get(key), facts);
@@ -128,7 +130,8 @@ export class ShopMap {
     this.changed = true;
   }
 
-  #meet(tile) {
+  /** При первом взгляде на лавку верим всем подписанным ящикам сразу. */
+  #meet(tile, isFirstLook) {
     const key = tileKey(tile);
     const rivals = [...this.tiles.values()].filter(other => overlaps(other, tile));
     const present = rivals.filter(other => !other.gone);
@@ -136,7 +139,7 @@ export class ShopMap {
 
     const named = tile.type || tile.label || tileArea(tile) > 1;
     const age = this.fresh.hit(key);
-    if (this.tiles.size && age < (named ? FRAMES.newTile : FRAMES.newUnnamedTile)) return;
+    if (age < (named ? (isFirstLook ? 1 : FRAMES.newTile) : FRAMES.newUnnamedTile)) return;
     if (present.length) {
       if (this.doubts.hit(key) < FRAMES.replaceTile) return;
       this.doubts.drop(key);
@@ -148,7 +151,7 @@ export class ShopMap {
 
   #put(tile) {
     const { x, y, cols, rows, type = null, label = null, rarity = null } = tile;
-    this.tiles.set(tileKey(tile), { x, y, cols, rows, type, label, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false, sure: true });
+    this.tiles.set(tileKey(tile), { x, y, cols, rows, type, label, rarity, cart: Boolean(tile.cart), price: null, cost: null, scan: null, gone: false, sure: true });
     this.changed = true;
   }
 
@@ -199,7 +202,7 @@ export class ShopMap {
   #bestMatch(shop, near) {
     const distance = ({ offset }) => Math.abs(offset - near);
     return this.#allMatches(shop)
-      .filter(({ same, wrong }) => same >= Math.min(3, shop.tiles.length) && wrong <= Math.max(1, same * 0.25))
+      .filter(({ same, wrong }) => same >= Math.min(3, shop.tiles.length, this.tiles.size) && wrong <= Math.max(1, same * 0.25))
       .sort((a, b) => b.score - a.score || distance(a) - distance(b))[0];
   }
 

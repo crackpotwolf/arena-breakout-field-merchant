@@ -69,6 +69,9 @@
   background: var(--caption-bg);
 }
 
+/* Шанс красного всегда справа, даже если он один. */
+.tile-sum .red { margin-left: auto; }
+
 /* Место среди лучших покупок. */
 .tile-rank {
   position: absolute;

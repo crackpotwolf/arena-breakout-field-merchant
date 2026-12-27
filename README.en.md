@@ -19,8 +19,8 @@ Runs right in Chrome or Edge on a computer, nothing to install
 ## What it does
 
 - **Recognises contents by sound.** Drag a crate and see which items may be inside, with the chance of each.
-- **Works out the profit.** It reads the crate price and shows whether the crate pays off on average.
-- **Marks the two best crates**, because you can buy only two per raid.
+- **Works out the profit.** It reads the crate price, discounts included, and shows whether the crate pays off on average.
+- **Marks the best crates**: as many as you can still buy this raid.
 - **Draws the whole stock on one map** and keeps your marks even when crates move after a purchase.
 - **Keeps a purchase log** with your spending and result.
 - **Opens a small window over the game** if you have a single monitor.
@@ -44,7 +44,7 @@ Runs right in Chrome or Edge on a computer, nothing to install
 |---|---|
 | 🟩 green | worth it on average |
 | ⬛ grey | not worth it on average |
-| 🟦 bluish | price not read yet |
+| 🟦 bluish with “≈” | crate price not read, the value of the contents is shown |
 | 🟥 red border | at least a 1% chance of a red item |
 
 The number on a crate is the average profit over many purchases, not a promise.
