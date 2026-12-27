@@ -22,7 +22,8 @@ const TOO_BRIGHT = 60; // это уже текст подсказки или к�
  * их сравниваем с тем, как они выглядели раньше.
  */
 export class HoverTracker {
-  #usual = new Map(); // ключ ящика → обычная яркость его точек
+  #usual = new Map(); // ключ раскрытого ящика → обычная яркость его точек
+  #closedUsual = null; // обычная яркость закрытых ящиков
 
   reset() { this.#usual.clear(); }
 
@@ -45,7 +46,9 @@ export class HoverTracker {
       else this.#usual.set(key, points);
     }
 
-    return brighterThanNeighbours(closed) ?? this.#brighterThanBefore(seen);
+    // Когда целых ящиков на экране мало, сравниваем с яркостью, которую видели недавно.
+    if (closed.length >= ENOUGH_NEIGHBOURS) this.#closedUsual = median(closed.map(({ points }) => median([...points])));
+    return brighterThanNeighbours(closed, this.#closedUsual) ?? this.#brighterThanBefore(seen);
   }
 
   #brighterThanBefore(seen) {
@@ -63,15 +66,14 @@ export class HoverTracker {
 }
 
 /** Ключ закрытого ящика, который светлее остальных, или null. */
-function brighterThanNeighbours(closed) {
-  if (closed.length < ENOUGH_NEIGHBOURS) return null;
-  const usual = median(closed.map(({ points }) => median([...points])));
+function brighterThanNeighbours(closed, usual) {
+  if (usual === null || !closed.length) return null;
   const shares = closed.map(({ key, points, from }) => {
     const lit = points.filter(value => value >= usual + from && value <= usual + TOO_BRIGHT).length;
     return { key, share: lit / points.length };
   }).sort((a, b) => b.share - a.share);
   const [first, second] = shares;
-  return first.share >= LIT_SHARE && first.share >= second.share + 0.15 ? first.key : null;
+  return first.share >= LIT_SHARE && first.share >= (second?.share ?? 0) + 0.15 ? first.key : null;
 }
 
 function backgroundOf(picture, shop, tile) {

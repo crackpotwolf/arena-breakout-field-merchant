@@ -12,6 +12,9 @@ const FRAMES = {
   soldTile: 25, // на месте ящика пустые клетки
 };
 
+/** Во столько раз больше уверенности должен набрать новый звук, чтобы сменить прежний. */
+const CHANGE_MIND = 1.3;
+
 /** Считает, сколько раз подряд встретилось событие. */
 class Streaks {
   #counts = new Map();
@@ -91,10 +94,19 @@ export class ShopMap {
     return changed;
   }
 
-  /** Запоминает звук ящика. Повтор, услышанный хуже, прежний не перебивает. */
+  /**
+   * Запоминает звук ящика. Другой звук сменит прежний, только когда набрал заметно больше
+   * уверенности: одного случайного звука мало, иначе прогноз прыгает.
+   */
   mark(key, sound) {
     const tile = this.tiles.get(key);
-    if (tile && !(tile.scan?.score >= sound.score)) this.#learn(key, { scan: sound });
+    if (!tile) return;
+    const heard = { ...tile.heard, [sound.id]: (tile.heard?.[sound.id] ?? 0) + sound.score };
+    const { scan } = tile;
+    const isBetter = !scan || (scan.id === sound.id
+      ? sound.score > scan.score
+      : heard[sound.id] > heard[scan.id] * CHANGE_MIND);
+    this.#learn(key, { heard, scan: isBetter ? sound : scan });
   }
 
   /** @param prices { price, cost } */
@@ -103,6 +115,12 @@ export class ShopMap {
   #learn(key, facts) {
     Object.assign(this.tiles.get(key), facts);
     this.learned.set(key, { ...this.learned.get(key), ...facts });
+  }
+
+  /** Место купленного ящика может мелькнуть и опустеть снова — это всё та же покупка. */
+  #addBought(tiles) {
+    const isNew = tile => !this.bought.some(other => tileKey(other) === tileKey(tile) && other.scan?.id === tile.scan?.id && other.cost === tile.cost);
+    this.bought.push(...tiles.filter(isNew));
   }
 
   #refresh(known, tile) {
@@ -160,7 +178,7 @@ export class ShopMap {
       const key = tileKey(tile);
       if (!cellsOf(tile).every(cell => empty.has(cell))) this.vacant.drop(key);
       else if (this.vacant.hit(key) >= FRAMES.soldTile) {
-        this.bought.push(tile);
+        this.#addBought([tile]);
         if (tile.scan) tile.gone = true;
         else this.tiles.delete(key);
         this.changed = true;
@@ -240,7 +258,7 @@ export class ShopMap {
     const result = refined || explainPurchase(tiles, view, this.lastCart);
     if (!result) return false;
     if (!refined) {
-      this.bought.push(...result.removed);
+      this.#addBought(result.removed);
       this.purchase = { tiles, removed: result.removed };
       this.learned.clear();
     }

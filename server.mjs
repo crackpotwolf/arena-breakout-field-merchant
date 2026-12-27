@@ -1,8 +1,10 @@
 // Локальный сервер программы: отдаёт страницу и сохраняет записи. Ничего не отправляет в интернет.
+import { execFile } from 'node:child_process';
 import http from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const PORT = Number(process.env.PORT ?? 5300);
 const HOST = '127.0.0.1';
@@ -46,6 +48,19 @@ async function sendFile(response, pathname) {
   response.end(body);
 }
 
+/** Номер версии, как при публикации на GitHub: число коммитов. «+» — есть правки без коммита. */
+async function sendVersion(response) {
+  const git = async (...args) => (await promisify(execFile)('git', args, { cwd: ROOT })).stdout.trim();
+  const { version } = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+  const [count, date, changes] = await Promise.all([
+    git('rev-list', '--count', 'HEAD'),
+    git('log', '-1', '--format=%cs'),
+    git('status', '--porcelain', '--', 'web'),
+  ]);
+  response.writeHead(200, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' });
+  response.end(JSON.stringify({ version: `${version.split('.')[0]}.${count}${changes ? '+' : ''}`, date }));
+}
+
 async function saveRecording(request, response, name) {
   const parts = [];
   let size = 0;
@@ -61,6 +76,7 @@ async function saveRecording(request, response, name) {
 
 async function handle(request, response) {
   const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  if (request.method === 'GET' && pathname === '/version.json') return sendVersion(response);
   if (request.method === 'GET') return sendFile(response, pathname);
   // Записи принимаем только от своей страницы.
   const [, name] = RECORDING_NAME.exec(pathname) ?? [];

@@ -2,7 +2,7 @@ import { loadSounds } from './audio/sound-library.js';
 import { switchLanguage, t, translatePage } from './i18n/index.js';
 import { GameSession, NoSoundError, isSupported } from './session/game-session.js';
 import { SECONDS, canRecord, recordSession } from './session/recorder.js';
-import { USUAL_BUYS, bestBuys } from './shop/best-buys.js';
+import { bestBuys } from './shop/best-buys.js';
 import { Ledger } from './shop/ledger.js';
 import { Odds } from './shop/odds.js';
 import { settings } from './settings.js';
@@ -17,8 +17,9 @@ import { MiniWindow } from './ui/mini-window.js';
 import { qualityName } from './ui/names.js';
 import { RaidPicker } from './ui/raid-picker.js';
 import { bindThemeButton, labelThemeButton } from './ui/theme-button.js';
+import { labelVersion, loadVersion } from './ui/version-link.js';
 
-const NOTHING = { tiles: [], view: null, height: 0, bought: [], buys: null, sawBottom: false, quality: null };
+const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null };
 
 /** Страница: связывает подключение к игре, расчёт шансов и отображение. */
 class App {
@@ -43,6 +44,7 @@ class App {
   async load() {
     bindThemeButton(() => this.#mini.relabel());
     this.#relabel();
+    loadVersion();
     byId('language').addEventListener('click', () => {
       switchLanguage();
       this.#relabel();
@@ -83,6 +85,7 @@ class App {
   #relabel() {
     translatePage();
     labelThemeButton();
+    labelVersion();
     this.#chime.relabel();
     this.#mini.relabel();
     this.#ledgerView?.render();
@@ -205,9 +208,9 @@ class App {
   }
 
   #render() {
-    const { tiles, view, height, bought, buys, sawBottom, quality } = this.#shop;
+    const { tiles, view, height, sawBottom, quality } = this.#shop;
     const judged = tiles.map(tile => ({ tile, verdict: this.#judge(tile) }));
-    const best = bestBuys(judged, buys ?? USUAL_BUYS - bought.length);
+    const best = bestBuys(judged);
     const entries = judged.map(entry => ({ ...entry, rank: best.indexOf(entry) + 1 || null }));
     this.#best = best.map(({ tile }) => tileKey(tile));
     byId('guide').hidden = entries.length > 0;

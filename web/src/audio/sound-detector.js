@@ -5,12 +5,14 @@ export const INPUT_RATE = 48000;
 const RATE = INPUT_RATE / 2;
 
 const BLOCK = 16384;
-const HOP = 8192;
+const HOP = 4096;
 const TEMPLATE_LENGTH = Math.round(0.32 * RATE);
+/** Ищем в самом конце блока, где эталон ещё помещается целиком: так ответ приходит раньше. */
+const FIRST_LAG = BLOCK - TEMPLATE_LENGTH - HOP;
 
 const LOW_BIN = Math.floor(120 * BLOCK / RATE);
 const HIGH_BIN = Math.floor(10000 * BLOCK / RATE);
-const NOISE_BLOCKS = 16;
+const NOISE_BLOCKS = 32;
 
 const THRESHOLD = 0.33;
 const MERGE_SECONDS = 0.09;
@@ -107,7 +109,7 @@ export class SoundDetector {
 
     const templates = this.#templates;
     for (let t = 0; t < templates.length; t += 2) this.#correlate(templates[t], templates[t + 1]);
-    return this.#release((this.position + HOP) / RATE - MERGE_SECONDS);
+    return this.#release((this.position + FIRST_LAG + HOP) / RATE - MERGE_SECONDS);
   }
 
   /** Вес частоты обратен шуму на ней. Шум — нижние 30% уровней за последние секунды. */
@@ -190,7 +192,7 @@ export class SoundDetector {
     // Сравниваем квадраты: корень нужен только лучшему.
     let bestSquare = (THRESHOLD * BLOCK * norm) ** 2;
     let bestLag = -1;
-    for (let lag = 0; lag < HOP; lag++) {
+    for (let lag = FIRST_LAG; lag < FIRST_LAG + HOP; lag++) {
       const value = correlation[lag];
       if (value <= 0) continue;
       const local = energy[lag + length] - energy[lag];

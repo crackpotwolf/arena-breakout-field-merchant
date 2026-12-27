@@ -22,6 +22,8 @@ export default {
     next: 'Check these next',
     reset: 'Clear the map',
     privacy: 'Everything runs on this computer. Nothing is sent anywhere. Unofficial helper, not affiliated with the game developers.',
+    version: (number, date) => `Version ${number}, ${date}`,
+    changes: 'What changed',
     purchases: 'Purchases',
     chimeOff: 'Turn off the good crate sound',
     chimeOn: 'Turn on the good crate sound',
