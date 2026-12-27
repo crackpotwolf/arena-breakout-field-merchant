@@ -1,7 +1,8 @@
 import { t } from '../i18n/index.js';
+import { compareBuys, isRisky } from '../shop/best-buys.js';
 import { tileKey } from '../shop/tile.js';
 import { byId, element } from './dom.js';
-import { gain, money, percent } from './format.js';
+import { gain, gainClass, money, percent } from './format.js';
 import { placeName, sizeName, typeName } from './names.js';
 
 const LENGTH = 6;
@@ -20,16 +21,22 @@ export class ListView {
   /** @param isComplete видели ли лавку до самого низа */
   render(entries, isComplete) {
     const rated = entries.filter(({ tile, verdict }) => verdict && !tile.gone);
-    fill('best', rated.filter(({ tile }) => tile.scan).sort(byProfit), t.list.noBest);
+    fill('best', keepRisky(rated.filter(({ tile }) => tile.scan).sort(byBenefit)), t.list.noBest);
     fill('next', rated.filter(({ tile }) => !tile.scan).sort((a, b) => b.verdict.value - a.verdict.value),
       !entries.length ? t.list.waiting : isComplete ? t.list.shopChecked : t.list.allChecked);
   }
 }
 
 /** Сначала ящики с известной выгодой, потом остальные по ожидаемой цене. */
-function byProfit({ verdict: a }, { verdict: b }) {
+function byBenefit({ verdict: a }, { verdict: b }) {
   const unknown = verdict => Number(verdict.profit === undefined);
-  return unknown(a) - unknown(b) || (b.profit ?? b.value) - (a.profit ?? a.value);
+  return unknown(a) - unknown(b) || (unknown(a) ? b.value - a.value : compareBuys(a, b));
+}
+
+/** Лучшему рискованному ящику оставляем последнюю строку, иначе надёжные вытеснят его из списка. */
+function keepRisky(entries) {
+  const place = entries.findIndex(({ verdict }) => isRisky(verdict));
+  return place < LENGTH ? entries : [...entries.slice(0, LENGTH - 1), entries[place]];
 }
 
 function fill(id, entries, emptyText) {
@@ -40,7 +47,8 @@ function fill(id, entries, emptyText) {
   byId(id).replaceChildren(...(rows.length ? rows : [element('li', { className: 'list-empty' }, emptyText)]));
 }
 
-function worth({ red, value, profit }) {
-  const sum = profit === undefined ? money(value) : element('span', { className: profit > 0 ? 'plus' : 'minus' }, gain(profit));
+function worth(verdict) {
+  const { red, value, profit } = verdict;
+  const sum = profit === undefined ? money(value) : element('span', { className: gainClass(verdict) }, gain(profit));
   return red > 0 ? [element('span', { className: 'red' }, percent(red)), ' · ', sum] : [sum];
 }

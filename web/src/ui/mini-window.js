@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.js';
 import { byId, element, itemImage } from './dom.js';
-import { gain, money, percent } from './format.js';
+import { gain, gainClass, money, percent } from './format.js';
 import { labelButton, setIcon } from './icons.js';
 import { placeName, typeName } from './names.js';
 
@@ -57,14 +57,15 @@ export class MiniWindow {
   }
 }
 
-function describe({ tile, verdict: { items, red, value, profit } }) {
+function describe({ tile, verdict }) {
+  const { items, red, value, profit } = verdict;
   return element('div', { className: 'mini-last' },
     itemImage(items[0]),
     element('div', {},
       element('strong', {}, `${typeName(tile)}, ${placeName(tile)}`),
       element('p', {}, `${t.detail.redChance} ${percent(red)}`),
-      element('p', { className: profit > 0 ? 'plus' : 'minus' }, profit === undefined ? money(value) : gain(profit))));
+      element('p', { className: gainClass(verdict) }, profit === undefined ? money(value) : gain(profit))));
 }
 
 const bestRow = ({ tile, verdict }) => element('li', {},
-  `${typeName(tile)}, ${placeName(tile)} `, element('span', { className: 'plus' }, gain(verdict.profit)));
+  `${typeName(tile)}, ${placeName(tile)} `, element('span', { className: gainClass(verdict) }, gain(verdict.profit)));

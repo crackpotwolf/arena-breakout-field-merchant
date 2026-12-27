@@ -31,12 +31,14 @@
   border-radius: var(--radius-tile);
 }
 .tile[data-kind="good"] { background: var(--good-bg); border-color: var(--good-line); }
+.tile[data-kind="risky"] { background: var(--risky-bg); border-color: var(--risky-line); }
 .tile[data-kind="bad"] { background: var(--bad-bg); }
 .tile[data-kind="bad"] .tile-items { opacity: .55; }
 .tile[data-kind="unknown"] { background: var(--unknown-bg); }
 .tile[data-red] { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .tile[data-gone] { opacity: .3; }
 .tile[data-rank] { border-color: var(--good-line); box-shadow: inset 0 0 0 2px var(--good-line); }
+.tile[data-rank][data-kind="risky"] { border-color: var(--risky-line); box-shadow: inset 0 0 0 2px var(--risky-line); }
 .tile[data-hover], .tile[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text); }
 
 .tile-type {
@@ -87,6 +89,23 @@
   border-radius: 50%;
 }
 
+.tile[data-kind="risky"] .tile-rank { background: var(--risky); }
+
+/* Как часто рискованная покупка выходит в плюс. */
+.tile-luck {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--risky);
+  background: var(--caption-bg);
+  border-radius: 999px;
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -100,6 +119,7 @@
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend li::before { content: ""; width: 14px; height: 14px; background: var(--panel); border-radius: 5px; }
 .legend [data-kind="good"]::before { background: var(--good-bg); }
+.legend [data-kind="risky"]::before { background: var(--risky-bg); box-shadow: inset 0 0 0 1px var(--risky-line); }
 .legend [data-kind="bad"]::before { background: var(--bad-bg); }
 .legend [data-kind="unknown"]::before { background: var(--unknown-bg); }
 .legend [data-red]::before { border: 2px solid var(--red); }

@@ -1,5 +1,5 @@
 import { t } from '../i18n/index.js';
-import { isWorthIt } from '../shop/best-buys.js';
+import { isRisky, isWorthIt } from '../shop/best-buys.js';
 import { COLUMNS, tileArea, tileKey } from '../shop/tile.js';
 import { byId, element, itemImage } from './dom.js';
 import { money, percent, shortGain, shortMoney } from './format.js';
@@ -81,20 +81,22 @@ export class BoardView {
 function describe(tile, verdict, rank) {
   const name = `${typeName(tile)}, ${placeName(tile)}`;
   if (!tile.scan || !verdict) return { gone: tile.gone, type: typeLabel(tile), title: `${name}: ${t.tile.notChecked}` };
-  const { red, value, profit, items } = verdict;
+  const { red, value, profit, luck, items } = verdict;
+  const risky = isRisky(verdict);
   const hasRed = red >= NOTABLE_RED;
   return {
     gone: tile.gone,
     rank,
-    kind: profit === undefined ? 'unknown' : isWorthIt(verdict) ? 'good' : 'bad',
+    kind: profit === undefined ? 'unknown' : risky ? 'risky' : isWorthIt(verdict) ? 'good' : 'bad',
+    luck: risky && t.tile.luck(percent(luck), tile.cols > 1),
     red: hasRed && percent(red),
     sum: (!hasRed || tile.cols > 1) && (profit === undefined ? `≈ ${shortMoney(value)}` : shortGain(profit)), // «≈» — это цена содержимого, а не выгода
     items: items.slice(0, tileArea(tile) > 2 ? 2 : 1).map(({ id }) => id),
-    title: `${name}\n${t.tile.tip({ red: percent(red), value: money(value), price: tile.price && money(tile.cost ?? tile.price) })}${rank ? `\n${t.tile.rank(rank)}` : ''}`,
+    title: `${name}\n${t.tile.tip({ red: percent(red), value: money(value), price: tile.price && money(tile.cost ?? tile.price) })}${risky ? `\n${t.detail.luck(percent(luck))}` : ''}${rank ? `\n${t.tile.rank(rank)}` : ''}`,
   };
 }
 
-function createTile(tile, key, { gone, rank, type, kind, red, sum, items, title }) {
+function createTile(tile, key, { gone, rank, type, kind, luck, red, sum, items, title }) {
   const content = items
     ? [
       element('span', { className: 'tile-items' }, ...items.map(id => itemImage({ id }))),
@@ -102,7 +104,8 @@ function createTile(tile, key, { gone, rank, type, kind, red, sum, items, title 
     ]
     : [element('span', { className: 'tile-type' }, type)];
   const node = element('button', { type: 'button', className: 'tile', title, dataset: { key, kind, red: Boolean(red), gone, rank } },
-    ...content, rank ? element('span', { className: 'tile-rank' }, String(rank)) : null);
+    ...content, rank ? element('span', { className: 'tile-rank' }, String(rank)) : null,
+    luck ? element('span', { className: 'tile-luck' }, luck) : null);
   node.style.gridArea = `${tile.y + 1} / ${tile.x + 1} / span ${tile.rows} / span ${tile.cols}`;
   node.setAttribute('aria-pressed', 'false');
   return node;

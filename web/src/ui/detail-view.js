@@ -1,6 +1,7 @@
 import { t } from '../i18n/index.js';
+import { isRisky } from '../shop/best-buys.js';
 import { byId, element, itemImage } from './dom.js';
-import { gain, money, percent } from './format.js';
+import { gain, gainClass, money, percent } from './format.js';
 import { placeName, sizeName, typeName } from './names.js';
 
 const POOR_SOUND = 0.42;
@@ -32,21 +33,24 @@ function describe(tile, verdict) {
   ];
 }
 
-function deal({ price, cost }, { profit, luck, priceConflict }) {
+function deal({ price, cost }, verdict) {
+  const { profit, luck, priceConflict } = verdict;
   if (priceConflict) return dim(t.detail.priceConflict);
   const paid = cost ?? price;
   if (!price) return dim(t.detail.noPrice);
   return line(
     `${t.detail.price(money(paid), paid < price && money(price))} `,
-    element('strong', { className: profit > 0 ? 'plus' : 'minus' }, gain(profit)),
+    element('strong', { className: gainClass(verdict) }, gain(profit)),
     element('br'),
     t.detail.luck(percent(luck)),
   );
 }
 
-function notes({ scan, rarity }, { redRemoved, typeConflict }) {
+function notes({ scan, rarity }, verdict) {
+  const { redRemoved, typeConflict } = verdict;
   return [
     !scan && t.detail.noSound,
+    isRisky(verdict) && t.detail.risky,
     redRemoved && t.detail.redRemoved,
     rarity && t.detail.revealed,
     typeConflict && t.detail.typeConflict,

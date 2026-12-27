@@ -19,6 +19,9 @@
 
   --good-bg: #1f4a37;
   --good-line: #3fae7a;
+  --risky: #e8c35a;
+  --risky-bg: #4a3f1c;
+  --risky-line: #b8952f;
   --bad-bg: #282c30;
   --unknown-bg: #26323b;
   --caption-bg: #0009; /* подложка под числом на ящике */
@@ -53,6 +56,9 @@
 
   --good-bg: #b3d6c2;
   --good-line: #35805a;
+  --risky: #6b4f00;
+  --risky-bg: #e3d397;
+  --risky-line: #94741a;
   --bad-bg: #cbd1d6;
   --unknown-bg: #bfd0dd;
   --caption-bg: #eef1f3b3;
@@ -128,4 +134,5 @@ select:hover { border-color: var(--line); }
 .dim { color: var(--dim); }
 .red { color: var(--red-text); font-weight: 600; }
 .plus { color: var(--plus); font-weight: 600; }
+.risky { color: var(--risky); font-weight: 600; }
 .minus { color: var(--dim); font-weight: 400; }

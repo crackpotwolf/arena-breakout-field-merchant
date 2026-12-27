@@ -42,7 +42,8 @@ Runs right in Chrome or Edge on a computer, nothing to install
 
 | Crate | Meaning |
 |---|---|
-| 🟩 green | worth it on average |
+| 🟩 green | worth it on average and most of the time |
+| 🟨 yellow | risky: worth it on average, but usually a loss; the corner shows how often it pays off |
 | ⬛ grey | not worth it on average |
 | 🟦 bluish with “≈” | crate price not read, the value of the contents is shown |
 | 🟥 red border | at least a 1% chance of a red item |
