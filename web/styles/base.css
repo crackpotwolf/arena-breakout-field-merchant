@@ -1,36 +1,67 @@
+/* Тёмная тема. Светлая ниже: те же названия цветов, другие значения. */
 :root {
   color-scheme: dark;
 
-  --bg: #14171a;
-  --panel: #1c2024;
-  --line: #323940;
-  --text: #e8eaec;
+  --bg: #121518;
+  --card: #1a1e22;
+  --panel: #22272c;
+  --line: #313840;
+  --text: #e6e9ec;
   --dim: #98a2ab;
-  --accent: #6cb2eb;
+  --accent: #d9823b;
+  --on-accent: #1b1006;
 
   --red: #e5484d;
   --red-text: #ff9a9d;
   --gold-text: #f0c674;
   --plus: #62d39b;
-  --warn-bg: #40341c;
+  --warn-bg: #3a301d;
 
   --good-bg: #1f4a37;
   --good-line: #3fae7a;
-  --bad-bg: #2a2c2f;
+  --bad-bg: #282c30;
   --unknown-bg: #26323b;
+  --caption-bg: #0009; /* подложка под числом на ящике */
 
-  --radius: 6px;
-  /* Содержимое держим по центру: на широком экране поля растут сами. */
-  --side: max(24px, calc((100vw - 1240px) / 2));
+  --radius-card: 20px;
+  --radius: 12px;
+  --radius-tile: 10px;
+  /* Ширина считается от всего окна вместе с полосой прокрутки. Иначе полоса меняет ширину
+     лавки, та — высоту страницы, полоса пропадает, и всё дёргается по кругу. */
+  --content: min(1280px, 100vw - 60px);
+  --side: calc((100vw - var(--content)) / 2);
+}
+
+/* Без чистого белого: рядом с тёмной игрой он слепит. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #ccd2d7;
+  --card: #d8dde1;
+  --panel: #e3e7ea;
+  --line: #b3bcc4;
+  --text: #20272d;
+  --dim: #4b555e;
+  --accent: #8f4a12;
+  --on-accent: #fbf3ec;
+
+  --red: #bf3b40;
+  --red-text: #9c2329;
+  --gold-text: #6d4a06;
+  --plus: #0f5c36;
+  --warn-bg: #e2d5b0;
+
+  --good-bg: #b3d6c2;
+  --good-line: #35805a;
+  --bad-bg: #cbd1d6;
+  --unknown-bg: #bfd0dd;
+  --caption-bg: #eef1f3b3;
 }
 
 * { box-sizing: border-box; }
-
-/* Место под полосу прокрутки занято всегда. Иначе она меняет ширину лавки, та — высоту
-   страницы, полоса пропадает, и всё начинает дёргаться по кругу. */
-html { scrollbar-gutter: stable; }
-
 [hidden] { display: none !important; }
+
+html { scrollbar-color: var(--line) transparent; }
 
 body {
   margin: 0;
@@ -44,7 +75,7 @@ body {
 
 h1, h2, p, ul, ol { margin: 0; }
 h1 { font-size: 20px; font-weight: 600; }
-h2 { margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+h2 { margin-bottom: 10px; font-size: 15px; font-weight: 600; }
 
 button, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -52,30 +83,47 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 
 select {
   appearance: none;
-  min-width: 230px;
-  padding: 8px 40px 8px 12px;
-  background: var(--panel) url("../assets/chevron.svg") no-repeat right 16px center;
-  border: 1px solid var(--line);
+  padding: 9px 38px 9px 14px;
+  background: var(--panel) url("../assets/chevron.svg") no-repeat right 14px center;
+  border: 1px solid transparent;
   border-radius: var(--radius);
 }
+select:hover { border-color: var(--line); }
 
 .button-main {
-  padding: 10px 22px;
+  padding: 10px 24px;
   font-weight: 600;
   background: var(--accent);
-  color: #0c1a26;
+  color: var(--on-accent);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 999px;
 }
+.button-main:hover { filter: brightness(1.08); }
 .button-main:disabled { opacity: .5; cursor: default; }
-.button-main[aria-pressed="true"] { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.button-main[aria-pressed="true"] { background: var(--panel); color: var(--text); }
 
 .button-plain {
-  padding: 5px 10px;
-  background: none;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  padding: 7px 14px;
+  background: var(--panel);
+  border: 1px solid transparent;
+  border-radius: 999px;
 }
+.button-plain:hover { border-color: var(--line); }
+
+.button-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+.button-icon:hover, .button-icon[aria-pressed="true"] { background: var(--panel); color: var(--text); }
 
 .dim { color: var(--dim); }
 .red { color: var(--red-text); font-weight: 600; }

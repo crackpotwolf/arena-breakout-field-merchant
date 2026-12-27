@@ -12,6 +12,8 @@ import { COLUMNS, SHOP_ROWS, isVacant, overlaps, tileArea, tileKey } from './til
 const MAX_VARIANTS = 24;
 /** С таким числом расхождений вариант уже не спасти. */
 const HOPELESS = 3;
+/** Если уложилось меньше, какой-то ящик ещё не попал на карту, и судить рано. */
+const MOST_TILES = 0.8;
 
 class Floor {
   constructor(busy = new Uint8Array(COLUMNS * SHOP_ROWS * 2)) { this.busy = busy; }
@@ -38,8 +40,17 @@ class Floor {
   }
 }
 
+/** Прочитан ли тип у обоих. Незнакомая надпись могла попасть не в свою группу — это слабый довод. */
+export const typesKnown = (a, b) => Boolean(a.type && b.type);
+
+const isGroup = label => label.startsWith('#');
+
 /** Разные ли это ящики, если судить по подписям. Непрочитанная подпись ничего не доказывает. */
-export const typesDiffer = (a, b) => Boolean(a.type && b.type && a.type !== b.type);
+export function typesDiffer({ label: a, type: typeA }, { label: b, type: typeB }) {
+  if (typeA && typeB) return typeA !== typeB;
+  // Незнакомые надписи сравниваем только между собой: образец мог не подойти случайно.
+  return Boolean(a && b && isGroup(a) && isGroup(b) && a !== b);
+}
 
 /** Очереди ящиков одной формы, от маленькой площади к большой. */
 function queuesByShape(tiles) {
@@ -111,6 +122,7 @@ function checkWith({ tiles, empty, from, to, sure = [] }) {
   return placed => {
     const now = seen.get(tileKey(placed));
     if (now && !typesDiffer(now, placed)) return { good: 1, bad: 0, clash: 0 };
+    if (now && !typesKnown(now, placed)) return { good: 0, bad: 1, clash: 0 };
     const taken = Boolean(now) || all.some(other => overlaps(other, placed));
     const isVisible = placed.y >= from && placed.y + placed.rows <= to;
     if (!isVisible && !taken && !isVacant(placed, { empty, from, to })) return { good: 0, bad: 0, clash: 0 };
@@ -151,7 +163,7 @@ function findBest(tiles, options, view, before) {
   let best = null;
   for (const removed of options) {
     const found = arrange(tiles, removed, check);
-    if (!found) continue;
+    if (!found || found.laid.length + removed.length < tiles.length * MOST_TILES) continue;
     const extra = found.complete ? Math.max(0, view.tiles.length + (view.sure?.length ?? 0) - found.good - found.bad) : 0;
     const bad = found.bad + extra;
     if (!best || bad < best.bad) best = { laid: found.laid, removed, good: found.good, bad, clash: found.clash };

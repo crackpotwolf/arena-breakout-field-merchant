@@ -10,4 +10,4 @@ export function element(tag, { dataset, ...properties } = {}, ...children) {
   return node;
 }
 
-export const itemImage = item => element('img', { src: `assets/items/${item.id}.png`, alt: '' });
+export const itemImage = item => element('img', { src: new URL(`../../assets/items/${item.id}.png`, import.meta.url).href, alt: '' });

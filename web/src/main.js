@@ -1,70 +1,114 @@
 import { loadSounds } from './audio/sound-library.js';
+import { switchLanguage, t, translatePage } from './i18n/index.js';
 import { GameSession, NoSoundError, isSupported } from './session/game-session.js';
-import { canRecord, recordSession } from './session/recorder.js';
+import { SECONDS, canRecord, recordSession } from './session/recorder.js';
+import { bestBuys } from './shop/best-buys.js';
+import { Ledger } from './shop/ledger.js';
 import { Odds } from './shop/odds.js';
+import { settings } from './settings.js';
 import { tileKey } from './shop/tile.js';
 import { BoardView } from './ui/board-view.js';
+import { Chime } from './ui/chime.js';
 import { renderDetail } from './ui/detail-view.js';
 import { byId } from './ui/dom.js';
+import { LedgerView } from './ui/ledger-view.js';
 import { ListView } from './ui/list-view.js';
-import { qualityName, raidName } from './ui/names.js';
+import { MiniWindow } from './ui/mini-window.js';
+import { qualityName } from './ui/names.js';
+import { RaidPicker } from './ui/raid-picker.js';
+import { bindThemeButton, labelThemeButton } from './ui/theme-button.js';
 
-const RAID_KEY = 'raid';
-const NOTHING = { tiles: [], view: null, height: 0, quality: null };
+const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null };
 
 /** Страница: связывает подключение к игре, расчёт шансов и отображение. */
 class App {
-  #loot;
+  #picker;
   #odds;
   #samples; // { sounds, vision } — всё, что нужно для подключения к игре
   #session = null;
   #recording = null; // AbortController, пока идёт запись
+  #recordLabel = () => t.button.record(SECONDS);
+  #status = { text: () => t.status.loading, kind: 'wait' };
   #shop = NOTHING;
+  #isOpen = false; // виден ли торговец
+  #best = []; // ключи лучших покупок
   #focus = null;
+  #ledger = new Ledger(settings);
+  #ledgerView = null;
+  #chime = new Chime();
+  #mini = new MiniWindow();
   #board = new BoardView({ onSelect: key => this.#select(key === this.#focus ? null : key) });
   #lists = new ListView({ onSelect: key => this.#select(key) });
 
   async load() {
+    bindThemeButton(() => this.#mini.relabel());
+    this.#relabel();
+    byId('language').addEventListener('click', () => {
+      switchLanguage();
+      this.#relabel();
+      this.#picker?.relabel();
+      this.#render();
+    });
     const [loot, labels, digits, caption] = await Promise.all(['loot', 'labels', 'digits', 'caption'].map(loadJson));
-    this.#loot = loot;
     this.#odds = new Odds(loot);
-    this.#fillRaids();
+    this.#ledgerView = new LedgerView(this.#ledger, new Map(loot.items.map(item => [item.id, item])));
+    this.#picker = new RaidPicker(loot.raids, { onChange: () => this.#render() });
     this.#samples = {
       sounds: await loadSounds(loot.sounds, 'assets/sounds'),
-      vision: { labels, digits, caption, prices: loot.pools.map(({ price }) => price) },
+      vision: { labels, digits, caption, pools: loot.pools.map(({ price, type }) => ({ price, type })) },
     };
     this.#bind();
     this.#render();
     byId('listen').disabled = !isSupported();
-    if (isSupported()) setStatus('Готово. Нажмите «Слушать игру».');
-    else setStatus('Откройте эту страницу в Chrome или Edge на компьютере.', 'error');
+    if (isSupported()) this.#say(() => t.status.ready);
+    else this.#say(() => t.status.unsupported, 'error');
+  }
+
+  fail(error) { this.#say(() => t.status.loadFailed(error.message), 'error'); }
+
+  /** Показывает состояние. text — функция, чтобы после смены языка написать то же самое заново. */
+  #say(text, kind = 'ok') {
+    this.#status = { text, kind };
+    this.#showStatus();
+  }
+
+  #showStatus() {
+    const node = byId('status');
+    node.textContent = this.#status.text();
+    node.dataset.kind = this.#status.kind;
+    this.#mini.update({ status: node.textContent });
+  }
+
+  /** Пишет все надписи на выбранном языке. */
+  #relabel() {
+    translatePage();
+    labelThemeButton();
+    this.#chime.relabel();
+    this.#mini.relabel();
+    this.#ledgerView?.render();
+    this.#showConnected(Boolean(this.#session));
+    this.#showRecord(this.#recordLabel);
+    this.#showStatus();
+  }
+
+  #showRecord(label) {
+    this.#recordLabel = label;
+    byId('record').textContent = label();
   }
 
   #bind() {
-    byId('listen').addEventListener('click', () => (this.#session ? this.#stop('Остановлено.') : this.#start()));
+    byId('listen').addEventListener('click', () => (this.#session ? this.#stop(() => t.status.stopped) : this.#start()));
     byId('record').addEventListener('click', () => this.#record());
     byId('reset').addEventListener('click', () => this.#reset());
-    byId('raid').addEventListener('change', ({ target }) => {
-      storage.set(RAID_KEY, target.value);
-      this.#render();
-    });
-  }
-
-  #fillRaids() {
-    const raids = this.#loot.raids.map(raid => ({ id: raid.id, name: raidName(raid) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    byId('raid').append(...raids.map(({ id, name }) => new Option(name, id)));
-    const saved = storage.get(RAID_KEY);
-    if (raids.some(({ id }) => id === saved)) byId('raid').value = saved;
   }
 
   async #start() {
     byId('listen').disabled = true;
-    setStatus('Выберите окно игры.', 'wait');
+    this.#say(() => t.status.chooseWindow, 'wait');
     try {
       this.#session = await GameSession.connect(this.#samples);
     } catch (error) {
-      setStatus(explain(error), 'error');
+      this.#say(() => explain(error), 'error');
       return;
     } finally {
       byId('listen').disabled = false;
@@ -74,13 +118,13 @@ class App {
     on('map', ({ map }) => this.#update(map));
     on('sound', match => this.#onSound(match));
     on('level', ({ peak }) => showLevel(peak));
-    on('failed', ({ text }) => setStatus(`Сбой программы: ${text}. Обновите страницу.`, 'error'));
-    on('ended', () => this.#stop('Игра закрыта или показ остановлен. Нажмите «Слушать игру».'));
+    on('failed', ({ text }) => this.#say(() => t.status.crashed(text), 'error'));
+    on('ended', () => this.#stop(() => t.status.ended));
 
     this.#showConnected(true);
     this.#focus = null;
     this.#update(NOTHING);
-    setStatus('Откройте торговца в игре.', 'wait');
+    this.#say(() => t.status.openMerchant, 'wait');
   }
 
   #stop(message) {
@@ -88,13 +132,15 @@ class App {
     this.#session = null;
     this.#showConnected(false);
     this.#board.hover = null;
+    this.#isOpen = false;
+    this.#render();
     showLevel(0);
-    setStatus(message, 'wait');
+    this.#say(message, 'wait');
   }
 
   #showConnected(connected) {
     const button = byId('listen');
-    button.textContent = connected ? 'Остановить' : 'Слушать игру';
+    button.textContent = connected ? t.button.stop : t.button.listen;
     button.setAttribute('aria-pressed', connected);
     byId('record').hidden = !connected || !canRecord();
   }
@@ -107,15 +153,18 @@ class App {
 
   #onLook({ open, hover, map }) {
     this.#board.hover = hover;
+    const isSwitched = open !== this.#isOpen;
+    this.#isOpen = open;
     if (map) this.#update(map);
-    if (!open) setStatus(this.#shop.tiles.length ? 'Торговец закрыт. Отметки сохранены.' : 'Откройте торговца в игре.', 'wait');
-    else if (map) setStatus(this.#progress());
+    else if (isSwitched) this.#render();
+    if (!open) this.#say(() => (this.#shop.tiles.length ? t.status.merchantClosed : t.status.openMerchant), 'wait');
+    else if (map) this.#say(() => this.#progress());
   }
 
   #onSound({ sound, key }) {
     const tile = this.#shop.tiles.find(candidate => tileKey(candidate) === key);
     if (!tile) {
-      if (this.#shop.tiles.length) setStatus('Слышу звук ящика, но не вижу, какой он. Наведите, подождите полсекунды и перетащите ещё раз.', 'wait');
+      if (this.#shop.tiles.length) this.#say(() => t.status.missed, 'wait');
       return;
     }
     if (!this.#judge({ ...tile, scan: sound })) return; // таких предметов не бывает: послышалось
@@ -126,13 +175,21 @@ class App {
   #progress() {
     const { tiles } = this.#shop;
     const checked = tiles.filter(tile => tile.scan).length;
-    return checked ? `Слушаю. Проверено ящиков: ${checked} из ${tiles.length}` : 'Лавка найдена. Наводите на ящики и перетаскивайте.';
+    return checked ? t.status.checked(checked, tiles.length) : t.status.found;
   }
 
   #update(shop) {
+    const isSameShop = shop.bought.length >= this.#shop.bought.length;
+    const bought = shop.bought.slice(isSameShop ? this.#shop.bought.length : 0);
+    for (const tile of bought) this.#ledger.add(tile, this.#judge(tile));
+    if (bought.length) this.#ledgerView.render();
+
+    const before = this.#best;
     this.#shop = shop;
     this.#render();
-    if (this.#session && shop.tiles.length) setStatus(this.#progress());
+    // Ящики переехали после покупки: новые места лучших — не новость.
+    if (this.#session && !bought.length && this.#best.some(key => !before.includes(key))) this.#chime.play();
+    if (this.#session && shop.tiles.length) this.#say(() => this.#progress());
   }
 
   #select(key) {
@@ -141,21 +198,27 @@ class App {
   }
 
   #judge(tile) {
-    const raid = this.#loot.raids.find(({ id }) => id === byId('raid').value);
-    return this.#odds.judge(tile, raid?.profile ?? null, this.#shop.quality);
+    return this.#odds.judge(tile, this.#picker.raid?.profile ?? null, this.#shop.quality);
   }
 
   #render() {
-    const { tiles, view, height, quality } = this.#shop;
-    const entries = tiles.map(tile => ({ tile, verdict: this.#judge(tile) }));
+    const { tiles, view, height, bought, sawBottom, quality } = this.#shop;
+    const judged = tiles.map(tile => ({ tile, verdict: this.#judge(tile) }));
+    const best = bestBuys(judged, bought.length);
+    const entries = judged.map(entry => ({ ...entry, rank: best.indexOf(entry) + 1 || null }));
+    this.#best = best.map(({ tile }) => tileKey(tile));
     byId('guide').hidden = entries.length > 0;
     byId('legend').hidden = !entries.length;
     byId('hint').hidden = !quality || quality === 'red';
-    byId('hint').textContent = quality ? `Игра пишет: лучший загадочный груз здесь — ${qualityName(quality)}. Красных в загадочных грузах нет.` : '';
-    this.#board.render(entries, view, height);
+    byId('hint').textContent = quality ? t.hint(qualityName(quality)) : '';
+    // Полоска «это сейчас на экране» нужна, только когда лавка не помещается в игре целиком.
+    const isPartial = this.#isOpen && view && height > view.rows;
+    this.#board.render(entries, isPartial ? view : null, height);
     this.#board.focus = this.#focus;
-    this.#lists.render(entries);
-    renderDetail(entries.find(({ tile }) => tileKey(tile) === this.#focus));
+    this.#lists.render(entries, sawBottom);
+    const focused = entries.find(({ tile }) => tileKey(tile) === this.#focus);
+    renderDetail(focused);
+    this.#mini.update({ entry: focused, best });
   }
 
   /** Первое нажатие начинает запись, второе останавливает и сохраняет. */
@@ -165,35 +228,28 @@ class App {
       return;
     }
     const button = byId('record');
-    const label = button.textContent;
     this.#recording = new AbortController();
     this.#recording.signal.addEventListener('abort', () => {
       button.disabled = true;
-      button.textContent = 'Сохраняю…';
+      this.#showRecord(() => t.button.saving);
     });
     try {
-      const onProgress = left => { button.textContent = `Остановить запись, осталось ${left} с`; };
+      const onProgress = left => this.#showRecord(() => t.button.stopRecord(left));
       await recordSession(this.#session, { onProgress, stop: this.#recording.signal });
-      setStatus('Запись сохранена.');
+      this.#say(() => t.status.recordSaved);
     } catch (error) {
-      setStatus(`Запись не сохранилась: ${error.message}`, 'error');
+      this.#say(() => t.status.recordFailed(error.message), 'error');
     }
     this.#recording = null;
-    button.textContent = label;
+    this.#showRecord(() => t.button.record(SECONDS));
     button.disabled = false;
   }
 }
 
 async function loadJson(name) {
   const response = await fetch(`data/${name}.json`);
-  if (!response.ok) throw new Error(`нет файла ${name}.json`);
+  if (!response.ok) throw new Error(`${name}.json`);
   return response.json();
-}
-
-function setStatus(text, kind = 'ok') {
-  const node = byId('status');
-  node.textContent = text;
-  node.dataset.kind = kind;
 }
 
 /** Полоска громкости: от −80 дБ до полной. */
@@ -203,15 +259,10 @@ function showLevel(peak) {
 }
 
 function explain(error) {
-  if (error instanceof NoSoundError) return 'Звук не передаётся. Нажмите ещё раз и включите «Поделиться с аудио в системе».';
-  if (error.name === 'NotAllowedError') return 'Выбор окна отменён.';
-  return `Не удалось подключиться: ${error.message}`;
+  if (error instanceof NoSoundError) return t.status.noSound;
+  if (error.name === 'NotAllowedError') return t.status.cancelled;
+  return t.status.connectFailed(error.message);
 }
 
-/** Память браузера. В закрытом режиме её может не быть, тогда выбор живёт до закрытия страницы. */
-const storage = {
-  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
-  set(key, value) { try { localStorage.setItem(key, value); } catch { /* ничего страшного */ } },
-};
-
-new App().load().catch(error => setStatus(`Не загрузилось: ${error.message}`, 'error'));
+const app = new App();
+app.load().catch(error => app.fail(error));

@@ -1,4 +1,4 @@
-import { explainPurchase, refinePurchase, typesDiffer } from './packing.js';
+import { explainPurchase, refinePurchase, typesDiffer, typesKnown } from './packing.js';
 import { SHOP_ROWS, cellsOf, isVacant, moveDown, overlaps, tileArea, tileKey } from './tile.js';
 
 /** Сколько одинаковых кадров подряд нужно, чтобы поверить увиденному. */
@@ -42,6 +42,8 @@ export class ShopMap {
     this.triedPurchase = null;
     this.lastCart = new Set(); // что последним лежало в корзине: скорее всего, это и купят
     this.purchase = null; // последняя покупка: { tiles — ящики до неё, removed }
+    this.bought = []; // всё, что купили в этой лавке
+    this.sawBottom = false; // видели пустые ряды под последним ящиком
     this.learned = new Map(); // что узнали после покупки: ключ → { scan, price }
     this.fresh = new Streaks();
     this.doubts = new Streaks();
@@ -79,6 +81,10 @@ export class ShopMap {
     this.fresh.keepOnly(key => keys.has(key) && !this.tiles.has(key));
     this.#noticeSold(emptyCells(shop, offset));
 
+    const isBottom = this.view.from + this.view.rows > this.height + 0.5;
+    if (isBottom && !this.sawBottom) this.changed = true;
+    this.sawBottom ||= isBottom;
+
     const { changed } = this;
     this.changed = false;
     return changed;
@@ -99,6 +105,7 @@ export class ShopMap {
 
   #refresh(known, tile) {
     if (tile.type && !known.type) this.#set(known, 'type', tile.type);
+    known.label ??= tile.label;
     if (tile.rarity) this.#set(known, 'rarity', tile.rarity);
     this.#set(known, 'gone', false);
     known.cart = Boolean(tile.cart);
@@ -127,7 +134,7 @@ export class ShopMap {
     const present = rivals.filter(other => !other.gone);
     if (present.some(other => other.scan)) return;
 
-    const named = tile.type || tileArea(tile) > 1;
+    const named = tile.type || tile.label || tileArea(tile) > 1;
     const age = this.fresh.hit(key);
     if (this.tiles.size && age < (named ? FRAMES.newTile : FRAMES.newUnnamedTile)) return;
     if (present.length) {
@@ -140,8 +147,8 @@ export class ShopMap {
   }
 
   #put(tile) {
-    const { x, y, cols, rows, type = null, rarity = null } = tile;
-    this.tiles.set(tileKey(tile), { x, y, cols, rows, type, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false, sure: true });
+    const { x, y, cols, rows, type = null, label = null, rarity = null } = tile;
+    this.tiles.set(tileKey(tile), { x, y, cols, rows, type, label, rarity, cart: Boolean(tile.cart), price: null, scan: null, gone: false, sure: true });
     this.changed = true;
   }
 
@@ -150,6 +157,7 @@ export class ShopMap {
       const key = tileKey(tile);
       if (!cellsOf(tile).every(cell => empty.has(cell))) this.vacant.drop(key);
       else if (this.vacant.hit(key) >= FRAMES.soldTile) {
+        this.bought.push(tile);
         if (tile.scan) tile.gone = true;
         else this.tiles.delete(key);
         this.changed = true;
@@ -172,7 +180,7 @@ export class ShopMap {
       return best.offset;
     }
     // Что-то не на своих местах. Если картинка устоялась, проверяем, не купили ли ящик.
-    const picture = `${hint} ${shop.tiles.map(tile => `${tileKey(tile)} ${tile.type}`)}`;
+    const picture = `${hint} ${shop.tiles.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`)}`;
     const frames = this.#steady(picture);
     if (frames >= FRAMES.purchase && this.triedPurchase !== picture) {
       this.triedPurchase = picture;
@@ -181,6 +189,8 @@ export class ShopMap {
     }
     if (best) return best.offset;
     if (hint === null || frames < FRAMES.newShop) return null;
+    // Ползунок мог прочитаться неверно: пока где-то узнаётся хотя бы половина, это та же лавка.
+    if (this.#allMatches(shop).some(({ same }) => same >= shop.tiles.length / 2)) return null;
     const { same, wrong } = this.#compare(shop, near);
     if (wrong > same) this.clear(); // на том же месте другие ящики
     return near;
@@ -188,9 +198,13 @@ export class ShopMap {
 
   #bestMatch(shop, near) {
     const distance = ({ offset }) => Math.abs(offset - near);
-    return Array.from({ length: SHOP_ROWS }, (_, offset) => this.#compare(shop, offset))
+    return this.#allMatches(shop)
       .filter(({ same, wrong }) => same >= Math.min(3, shop.tiles.length) && wrong <= Math.max(1, same * 0.25))
       .sort((a, b) => b.score - a.score || distance(a) - distance(b))[0];
+  }
+
+  #allMatches(shop) {
+    return Array.from({ length: SHOP_ROWS }, (_, offset) => this.#compare(shop, offset));
   }
 
   #compare(shop, offset) {
@@ -201,7 +215,7 @@ export class ShopMap {
       const placed = moveDown(tile, offset);
       const known = this.tiles.get(tileKey(placed));
       if (known && !typesDiffer(known, tile)) same++;
-      else if (known) wrong++;
+      else if (known) wrong += Number(typesKnown(known, tile));
       else if (present.some(other => overlaps(other, placed))) wrong++;
     }
     const view = { empty: emptyCells(shop, offset), from: offset, to: offset + shop.rows };
@@ -223,6 +237,7 @@ export class ShopMap {
     const result = refined || explainPurchase(tiles, view, this.lastCart);
     if (!result) return false;
     if (!refined) {
+      this.bought.push(...result.removed);
       this.purchase = { tiles, removed: result.removed };
       this.learned.clear();
     }

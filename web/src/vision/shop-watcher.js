@@ -11,6 +11,7 @@ import { readTileState } from './tile-state.js';
 
 const CLOSED_AFTER = 700; // мс без лавки — торговец закрыт
 const NEXT_LAYOUT_AFTER = 1500; // мс без лавки — пробуем другое расположение интерфейса
+const MAX_FOR_SALE = 3; // столько предметов торговец покупает за рейд
 const CAPTION_EVERY = 8; // строка под лавкой меняется редко
 
 /** Следит за лавкой кадр за кадром: ведёт карту, определяет ящик под курсором и его цену. */
@@ -18,6 +19,7 @@ export class ShopWatcher {
   #map = new ShopMap();
   #hover = new HoverTracker();
   #labels;
+  #typesByPrice = new Map();
   #prices;
   #caption;
 
@@ -31,9 +33,14 @@ export class ShopWatcher {
   #quality = null;
   #priceGuess = null;
 
-  constructor({ labels, digits, caption, prices }) {
+  /** @param pools [{ price, type }] — какие ящики сколько стоят */
+  constructor({ labels, digits, caption, pools }) {
     this.#labels = new LabelReader(labels);
-    this.#prices = new PriceReader(digits, prices);
+    for (const { price, type } of pools) {
+      const types = this.#typesByPrice.get(price) ?? [];
+      if (!types.includes(type)) this.#typesByPrice.set(price, [...types, type]);
+    }
+    this.#prices = new PriceReader(digits, this.#typesByPrice.keys());
     this.#caption = caption;
   }
 
@@ -41,8 +48,8 @@ export class ShopWatcher {
   regionFor(width, height) { return shopRegion(width, height, this.#layout); }
 
   get snapshot() {
-    const { tiles, view, height } = this.#map;
-    return { tiles: [...tiles.values()], view, height, quality: this.#quality };
+    const { tiles, view, height, bought, sawBottom } = this.#map;
+    return { tiles: [...tiles.values()], view, height, bought, sawBottom, quality: this.#quality };
   }
 
   mark(key, sound) { this.#map.mark(key, sound); }
@@ -91,11 +98,10 @@ export class ShopWatcher {
 
   #learn(picture, shop) {
     for (const tile of shop.tiles) {
-      tile.type = this.#labels.read(picture, shop, tile);
-      Object.assign(tile, readTileState(picture, shop, tile));
+      Object.assign(tile, this.#labels.read(picture, shop, tile), readTileState(picture, shop, tile));
     }
-    // На вкладке «Продать» такая же сетка, но у предметов нет подписей ящиков.
-    this.#isBuying = shop.tiles.some(tile => tile.type);
+    // На вкладке «Продать» такая же сетка, но там не больше трёх предметов без подписей ящиков.
+    this.#isBuying = shop.tiles.length > MAX_FOR_SALE || shop.tiles.some(tile => tile.type);
     if (!this.#isBuying) return false;
     const before = this.#map.tiles.size;
     const changed = this.#map.update(shop);
@@ -114,12 +120,14 @@ export class ShopWatcher {
   #learnPrice(picture, shop, key) {
     const tile = this.#map.tiles.get(key);
     if (!tile || tile.price !== null) return false;
-    const price = this.#prices.read(picture, shop, moveDown(tile, -this.#map.offset));
+    const local = moveDown(tile, -this.#map.offset);
+    const price = this.#prices.read(picture, shop, local);
     const guess = price && `${key} ${price}`;
     const sure = guess && guess === this.#priceGuess;
     this.#priceGuess = guess;
     if (!sure) return false;
     this.#map.setPrice(key, price);
+    this.#labels.learn(local, this.#typesByPrice.get(price));
     return true;
   }
 }

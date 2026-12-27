@@ -1,18 +1,23 @@
-const number = (value, digits = 0) => value.toLocaleString('ru-RU', { maximumFractionDigits: digits });
+import { t } from '../i18n/index.js';
+
+const number = (value, digits = 0) => value.toLocaleString(t.locale, { maximumFractionDigits: digits });
 
 export function percent(share) {
   if (share === 0) return '0%';
-  if (share < 0.001) return '<0,1%';
+  if (share < 0.001) return `<${number(0.1, 1)}%`;
   return `${number(share * 100, share < 0.1 ? 1 : 0)}%`;
 }
 
-export const money = value => (value >= 1e6 ? `${number(value / 1e6, 1)} млн` : `${number(Math.round(value / 1000))} тыс.`);
+const amount = (value, thousand, million) => (
+  value >= 1e6 ? number(value / 1e6, 1) + million : number(Math.round(value / 1000)) + thousand);
 
 /** Выгода со знаком. Меньше тысячи — считай ничего. */
-export function gain(value) {
-  if (Math.abs(value) < 1000) return 'ноль';
-  return `${value > 0 ? '+' : '−'}${money(Math.abs(value))}`;
-}
+const signed = (value, format) => (
+  Math.abs(value) < 1000 ? t.money.zero : `${value > 0 ? '+' : '−'}${format(Math.abs(value))}`);
 
-/** Короткая запись для маленьких ящиков: «25 тыс.» → «25к». */
-export const compact = text => text.replace(' тыс.', 'к').replace(' млн', 'м');
+export const money = value => amount(value, t.money.thousand, t.money.million);
+export const gain = value => signed(value, money);
+
+/** То же самое коротко — для надписей на маленьких ящиках. */
+export const shortMoney = value => amount(value, t.money.shortThousand, t.money.shortMillion);
+export const shortGain = value => signed(value, shortMoney);

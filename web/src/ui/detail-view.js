@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.js';
 import { byId, element, itemImage } from './dom.js';
 import { gain, money, percent } from './format.js';
 import { placeName, sizeName, typeName } from './names.js';
@@ -13,7 +14,7 @@ export function renderDetail(entry) {
   box.replaceChildren(
     element('h2', {}, `${typeName(tile)}, ${sizeName(tile)}`),
     dim(placeName(tile)),
-    ...(verdict ? describe(tile, verdict) : [line('Для такого звука и размера предметов в таблице нет. Перетащите ящик ещё раз.')]),
+    ...(verdict ? describe(tile, verdict) : [line(t.detail.nothing)]),
   );
 }
 
@@ -23,39 +24,39 @@ const dim = text => element('p', { className: 'dim' }, text);
 function describe(tile, verdict) {
   const { red, value, low, high, items } = verdict;
   return [
-    line('Шанс красного ', element('strong', { className: red > 0 ? 'red' : '' }, percent(red)), `, ожидаемая цена ${money(value)}`),
+    line(`${t.detail.redChance} `, element('strong', { className: red > 0 ? 'red' : '' }, percent(red)), `, ${t.detail.value(money(value))}`),
     deal(tile, verdict),
-    dim(low === high ? 'Возможен только один предмет.' : `Цена предмета: ${money(low)} – ${money(high)}`),
+    dim(low === high ? t.detail.single : t.detail.range(money(low), money(high))),
     ...notes(tile, verdict).map(dim),
     element('ul', { className: 'detail-items' }, ...items.map(itemRow)),
   ];
 }
 
 function deal({ price }, { profit, luck, priceConflict }) {
-  if (priceConflict) return dim('Цена, звук и размер не сошлись с таблицей, поэтому выгода не посчитана. Перетащите ящик ещё раз.');
-  if (!price) return dim('Цена ящика ещё не прочитана: наведите на него и подождите подсказку.');
+  if (priceConflict) return dim(t.detail.priceConflict);
+  if (!price) return dim(t.detail.noPrice);
   return line(
-    `Цена ящика ${money(price)}, средняя выгода `,
+    `${t.detail.price(money(price))} `,
     element('strong', { className: profit > 0 ? 'plus' : 'minus' }, gain(profit)),
     element('br'),
-    `Содержимое дороже ящика в ${percent(luck)} случаев`,
+    t.detail.luck(percent(luck)),
   );
 }
 
 function notes({ scan, rarity }, { redRemoved, typeConflict }) {
   return [
-    !scan && 'Звук ещё не проверен: это средний шанс для ящика такого типа и размера.',
-    redRemoved && 'Красные убраны: игра пишет, что их в загадочных грузах нет.',
-    rarity && 'Предмет раскрыт, его видно в игре.',
-    typeConflict && 'Звук не подошёл к типу ящика, поэтому тип не учтён.',
-    scan?.score < POOR_SOUND && 'Звук был слышен плохо. Лучше перетащить ещё раз.',
+    !scan && t.detail.noSound,
+    redRemoved && t.detail.redRemoved,
+    rarity && t.detail.revealed,
+    typeConflict && t.detail.typeConflict,
+    scan?.score < POOR_SOUND && t.detail.poorSound,
   ].filter(Boolean);
 }
 
 function itemRow(item) {
   return element('li', { dataset: { rarity: item.rarity } },
     itemImage(item),
-    element('span', { className: 'item-name', title: item.en }, item.name),
+    element('span', { className: 'item-name' }, t.itemName(item)),
     element('span', { className: 'dim' }, money(item.price)),
     element('span', {}, percent(item.chance)));
 }

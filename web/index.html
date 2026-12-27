@@ -4,8 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Что лежит в ящиках полевого торговца Arena Breakout: Infinite и окупится ли покупка">
-  <title>Полевой торговец</title>
+  <title>LootSense – Arena Breakout: Infinite</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <script>
+    // Тему ставим до первой отрисовки, иначе страница мигнёт.
+    let theme = null;
+    try { theme = localStorage.getItem('theme'); } catch { /* память браузера закрыта */ }
+    document.documentElement.dataset.theme = theme ?? 'dark';
+  </script>
   <link rel="stylesheet" href="styles/base.css">
   <link rel="stylesheet" href="styles/layout.css">
   <link rel="stylesheet" href="styles/board.css">
@@ -14,28 +20,41 @@
 </head>
 <body>
   <header class="top">
-    <h1>Полевой торговец</h1>
-    <label class="raid">Рейд
-      <select id="raid"><option value="">Любая карта</option></select>
-    </label>
+    <div class="brand">
+      <img src="assets/icon.svg" width="40" height="40" alt="">
+      <div>
+        <h1>Loot<span>Sense</span></h1>
+        <p data-t="game">для Arena Breakout: Infinite</p>
+      </div>
+    </div>
+    <div class="raid">
+      <select id="map" data-t-label="map" aria-label="Карта"><option value="">Любая карта</option></select>
+      <select id="mode" data-t-label="mode" aria-label="Режим" hidden></select>
+    </div>
     <button id="listen" class="button-main" type="button" disabled>Слушать игру</button>
     <p id="status" class="status" role="status" data-kind="wait">Загружаю звуки…</p>
-    <div class="meter" title="Громкость звука игры"><span id="meter"></span></div>
+    <div class="meter" data-t-title="volume" title="Громкость звука игры"><span id="meter"></span></div>
+    <div class="tools">
+      <button id="chime" class="button-icon" type="button"></button>
+      <button id="mini" class="button-icon" type="button" aria-pressed="false" hidden></button>
+      <button id="language" class="button-icon" type="button" data-t="otherLanguage" data-t-title="language" data-t-label="language">EN</button>
+      <button id="theme" class="button-icon" type="button"></button>
+    </div>
   </header>
 
   <main class="page">
-    <section class="shop" aria-label="Лавка торговца">
+    <section class="shop" data-t-label="shop" aria-label="Лавка торговца">
       <p id="hint" class="hint" hidden></p>
       <ol id="guide" class="guide">
-        <li>Выберите рейд.</li>
-        <li>Нажмите «Слушать игру», выберите окно игры и проверьте, что включено «Поделиться с аудио в системе».</li>
-        <li>Откройте торговца. Наведите на ящик, дождитесь цены и перетащите его. Дальше следующий — нажимать больше ничего не нужно.</li>
+        <li data-t="guideRaid">Выберите карту и режим.</li>
+        <li data-t="guideListen">Нажмите «Слушать игру», выберите окно игры и проверьте, что включено «Поделиться с аудио в системе».</li>
+        <li data-t="guideDrag">Откройте торговца. Наведите на ящик, дождитесь цены и перетащите его. Дальше следующий — нажимать больше ничего не нужно.</li>
       </ol>
       <ul id="legend" class="legend" hidden>
-        <li data-kind="good">окупается</li>
-        <li data-kind="bad">не окупается</li>
-        <li data-kind="unknown">цена не прочитана</li>
-        <li data-red>шанс красного от 1%</li>
+        <li data-kind="good" data-t="good">окупается</li>
+        <li data-kind="bad" data-t="bad">не окупается</li>
+        <li data-kind="unknown" data-t="unknown">цена не прочитана</li>
+        <li data-red data-t="red">шанс красного от 1%</li>
       </ul>
       <div id="board" class="board" hidden></div>
     </section>
@@ -43,20 +62,25 @@
     <aside class="side">
       <section id="detail" class="detail" hidden></section>
       <section>
-        <h2>Лучшие из проверенных</h2>
+        <h2 data-t="best">Лучшие из проверенных</h2>
         <ul id="best" class="list"></ul>
       </section>
       <section>
-        <h2>Что проверить дальше</h2>
+        <h2 data-t="next">Что проверить дальше</h2>
         <ul id="next" class="list"></ul>
+      </section>
+      <section id="purchases" hidden>
+        <h2 data-t="purchases">Покупки</h2>
+        <p id="purchases-total" class="purchases-total"></p>
+        <ul id="purchases-list" class="list"></ul>
       </section>
     </aside>
   </main>
 
   <footer class="bottom">
-    <button id="reset" class="button-plain" type="button">Очистить лавку</button>
+    <button id="reset" class="button-plain" type="button" data-t="reset">Очистить лавку</button>
     <button id="record" class="button-plain" type="button" hidden>Записать 90 секунд для настройки</button>
-    <span>Всё считается на этом компьютере. Программа ничего не отправляет.</span>
+    <span data-t="privacy">Всё считается на этом компьютере. Программа ничего не отправляет.</span>
   </footer>
 </body>
 </html>

@@ -33,7 +33,7 @@ export class PriceReader {
       top: Math.round(tip.y + 45 * k),
       bottom: Math.round(tip.y + 69 * k),
     };
-    const glyphs = cutGlyphs(picture, area, 14 * k);
+    const glyphs = withoutCommas(cutGlyphs(picture, area, 14 * k));
     if (glyphs.length < 4 || glyphs.length > 6 || glyphs.at(-1).right >= area.right - 1) return null;
     const digits = glyphs.map(glyph => this.#recognise(glyph));
     if (digits.includes(null)) return null;
@@ -50,6 +50,12 @@ export class PriceReader {
     }
     return best.digit;
   }
+}
+
+/** В английской игре разряды отделяет запятая: «100,000». Она намного ниже цифр. */
+function withoutCommas(glyphs) {
+  const tallest = Math.max(0, ...glyphs.map(({ height }) => height));
+  return glyphs.filter(({ height }) => height > tallest * 0.6);
 }
 
 /** Левый верхний угол подсказки: почти чёрная панель со светлыми уголками возле ящика. */
@@ -122,6 +128,7 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap)
     while (!rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
     glyphs.push({
       right: box.right,
+      height: box.bottom - box.top,
       ratio: (box.right - box.left) / (box.bottom - box.top),
       shape: resample(gray, width, box).map(value => Math.min(1, Math.max(0, (value - low) / (high - low)))),
     });

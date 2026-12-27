@@ -1,6 +1,6 @@
 import { clock } from '../clock.js';
 
-const SECONDS = 90;
+export const SECONDS = 90;
 const FORMAT = { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 25e6, audioBitsPerSecond: 256e3 };
 
 /** Записывать умеет только локальный сервер: он складывает файлы в папку «записи». */
@@ -53,5 +53,5 @@ function second(stop) {
 
 async function save(name, body) {
   const response = await fetch(`/recordings/${name}`, { method: 'POST', body });
-  if (!response.ok) throw new Error(`сервер ответил ${response.status}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
 }

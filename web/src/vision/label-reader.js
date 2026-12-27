@@ -11,34 +11,67 @@ const INK = 95; // значок ящика темнее подписи
 const MIN_SCORE = 0.62;
 const MIN_LEAD = 0.08;
 
-/** Узнаёт тип ящика по началу подписи. */
+/** На записях разные подписи похожи не больше чем на 0,57, одинаковые — почти всегда от 0,73. */
+const SAME_LABEL = 0.66;
+
+/**
+ * Узнаёт тип ящика по началу подписи.
+ *
+ * Знакомые подписи сравнивает с образцами. Незнакомые — редкие или на другом языке — собирает
+ * в группы и учит по цене: если такая надпись стоила 6 000, а это бывает только у медицины,
+ * значит, вся группа — медицина.
+ */
 export class LabelReader {
   #samples;
-  #known = new Map(); // место → { strip, type }: пока картинка та же, заново не читаем
+  #groups = []; // { label, strip, places, types }
+  #known = new Map(); // место → { strip, found }: пока картинка та же, заново не читаем
 
   /** @param samples [{ type, strip }], strip — яркость точек в base64 */
   constructor(samples) {
     this.#samples = samples.map(({ type, strip }) => ({ type, strip: Uint8Array.from(atob(strip), char => char.charCodeAt(0)) }));
   }
 
-  /** Тип ящика или null, если уверенности нет. */
+  /**
+   * Возвращает { type, label }. type — тип ящика или null. label отличает одну надпись от
+   * другой, даже если тип ещё неизвестен; null — надпись видна плохо.
+   */
   read(picture, shop, tile) {
     const strip = cutLabel(picture, shop, tile);
     const place = `${tile.x}:${tile.y}`;
     const known = this.#known.get(place);
-    if (known && isSame(known.strip, strip)) return known.type;
-    const type = this.#recognise(strip);
-    this.#known.set(place, { strip, type });
-    return type;
+    const found = known && isSame(known.strip, strip) ? known.found : this.#recognise(strip, place);
+    this.#known.set(place, { strip, found });
+    if (typeof found === 'string') return { type: found, label: found };
+    const { types, places, label } = found;
+    // Подсказка поверх ящика тоже похожа на надпись, но на другом месте она не повторится.
+    return { type: types?.length === 1 ? types[0] : null, label: places.size > 1 ? label : null };
   }
 
-  #recognise(strip) {
+  /** Учит незнакомую подпись: types — какие ящики бывают с такой ценой. */
+  learn(tile, types) {
+    const found = this.#known.get(`${tile.x}:${tile.y}`)?.found;
+    if (!found || typeof found === 'string') return;
+    const common = found.types?.filter(type => types.includes(type)) ?? types;
+    if (common.length) found.types = common;
+  }
+
+  /** Тип строкой, если подошёл образец, иначе группа похожих надписей. */
+  #recognise(strip, place) {
     const scores = new Map();
     for (const sample of this.#samples) {
       scores.set(sample.type, Math.max(scores.get(sample.type) ?? 0, compare(sample.strip, strip)));
     }
     const [best, other] = [...scores].sort((a, b) => b[1] - a[1]);
-    return best[1] >= MIN_SCORE && best[1] - other[1] >= MIN_LEAD ? best[0] : null;
+    if (best?.[1] >= MIN_SCORE && best[1] - (other?.[1] ?? 0) >= MIN_LEAD) return best[0];
+
+    const closest = this.#groups.map(known => ({ known, score: compare(known.strip, strip) })).sort((a, b) => b.score - a.score)[0];
+    let group = closest?.score >= SAME_LABEL ? closest.known : null;
+    if (!group) {
+      group = { label: `#${this.#groups.length + 1}`, strip, places: new Set(), types: null };
+      this.#groups.push(group);
+    }
+    group.places.add(place);
+    return group;
   }
 }
 

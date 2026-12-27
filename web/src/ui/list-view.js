@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.js';
 import { tileKey } from '../shop/tile.js';
 import { byId, element } from './dom.js';
 import { gain, money, percent } from './format.js';
@@ -16,11 +17,12 @@ export class ListView {
     }
   }
 
-  render(entries) {
+  /** @param isComplete видели ли лавку до самого низа */
+  render(entries, isComplete) {
     const rated = entries.filter(({ tile, verdict }) => verdict && !tile.gone);
-    fill('best', rated.filter(({ tile }) => tile.scan).sort(byProfit), 'Пока нет проверенных ящиков.');
+    fill('best', rated.filter(({ tile }) => tile.scan).sort(byProfit), t.list.noBest);
     fill('next', rated.filter(({ tile }) => !tile.scan).sort((a, b) => b.verdict.value - a.verdict.value),
-      entries.length ? 'Все видимые ящики проверены. Пролистайте лавку ниже.' : 'Появится, когда откроете торговца.');
+      !entries.length ? t.list.waiting : isComplete ? t.list.shopChecked : t.list.allChecked);
   }
 }
 

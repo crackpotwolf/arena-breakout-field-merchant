@@ -6,7 +6,7 @@ const url = path => new URL(path, import.meta.url);
 
 const DISPLAY_OPTIONS = {
   video: { displaySurface: 'window', frameRate: { ideal: 30, max: 30 } },
-  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false, restrictOwnAudio: true },
   systemAudio: 'include',
   windowAudio: 'system',
   audioSelection: 'preferred', // просим Chrome сразу включить звук
@@ -110,7 +110,7 @@ export class GameSession extends EventTarget {
 
   #startWorker(path) {
     const worker = new Worker(url(path), { type: 'module' });
-    worker.onerror = ({ message }) => this.#emit('failed', { text: message ?? 'не загрузился файл программы' });
+    worker.onerror = ({ message }) => this.#emit('failed', { text: message ?? path });
     return worker;
   }
 

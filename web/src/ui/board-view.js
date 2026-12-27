@@ -1,17 +1,18 @@
+import { t } from '../i18n/index.js';
+import { isWorthIt } from '../shop/best-buys.js';
 import { COLUMNS, tileArea, tileKey } from '../shop/tile.js';
 import { byId, element, itemImage } from './dom.js';
-import { compact, gain, money, percent } from './format.js';
+import { money, percent, shortGain, shortMoney } from './format.js';
 import { placeName, typeLabel, typeName } from './names.js';
 
 const NOTABLE_RED = 0.01;
-const NOTABLE_PROFIT = 1000;
-const GAP = 2;
+const GAP = 4; // как --gap в board.css
 
 /** Карта лавки. Перерисовывает только те ящики, которые изменились. */
 export class BoardView {
   #board = byId('board');
   #tiles = new Map(); // ключ → { node, look }
-  #view = element('span', { className: 'board-view', title: 'Эта часть лавки сейчас на экране' });
+  #view = element('span', { className: 'board-view' });
   #hover = null;
   #focus = null;
 
@@ -23,13 +24,16 @@ export class BoardView {
     new ResizeObserver(() => this.#fit()).observe(this.#board);
   }
 
-  /** @param entries [{ tile, verdict }] */
+  /**
+   * @param entries [{ tile, verdict, rank }], rank — место среди лучших покупок или null
+   * @param view какие ряды сейчас на экране игры; null — показывать незачем
+   */
   render(entries, view, height) {
     this.#board.hidden = !entries.length;
     const old = this.#tiles;
-    this.#tiles = new Map(entries.map(({ tile, verdict }) => {
+    this.#tiles = new Map(entries.map(({ tile, verdict, rank }) => {
       const key = tileKey(tile);
-      const content = describe(tile, verdict);
+      const content = describe(tile, verdict, rank);
       const look = JSON.stringify(content);
       const same = old.get(key);
       return [key, same?.look === look ? same : { look, node: createTile(tile, key, content) }];
@@ -38,12 +42,13 @@ export class BoardView {
     for (const [key, { node }] of old) if (this.#tiles.get(key)?.node !== node) node.remove();
     this.#board.append(...nodes.filter(node => !node.isConnected));
 
+    this.#view.title = t.tile.onScreen;
     if (view) {
       const from = Math.max(0, view.from);
       this.#view.style.setProperty('--from', from);
       this.#view.style.setProperty('--rows', Math.max(0, Math.min(height - from, view.rows)));
       if (!this.#view.isConnected) this.#board.prepend(this.#view);
-    }
+    } else this.#view.remove();
     this.#fit();
     this.#light(this.#hover, true);
     this.#press(this.#focus, true);
@@ -73,30 +78,31 @@ export class BoardView {
 }
 
 /** Всё, от чего зависит вид ящика. */
-function describe(tile, verdict) {
+function describe(tile, verdict, rank) {
   const name = `${typeName(tile)}, ${placeName(tile)}`;
-  if (!tile.scan || !verdict) return { gone: tile.gone, type: typeLabel(tile), title: `${name}: ещё не проверен` };
+  if (!tile.scan || !verdict) return { gone: tile.gone, type: typeLabel(tile), title: `${name}: ${t.tile.notChecked}` };
   const { red, value, profit, items } = verdict;
   const hasRed = red >= NOTABLE_RED;
-  const price = tile.price ? `, цена ${money(tile.price)}` : '';
   return {
     gone: tile.gone,
-    kind: profit === undefined ? 'unknown' : profit >= NOTABLE_PROFIT ? 'good' : 'bad',
+    rank,
+    kind: profit === undefined ? 'unknown' : isWorthIt(verdict) ? 'good' : 'bad',
     red: hasRed && percent(red),
-    sum: (!hasRed || tile.cols > 1) && compact(profit === undefined ? money(value) : gain(profit)),
+    sum: (!hasRed || tile.cols > 1) && (profit === undefined ? shortMoney(value) : shortGain(profit)),
     items: items.slice(0, tileArea(tile) > 2 ? 2 : 1).map(({ id }) => id),
-    title: `${name}\nШанс красного ${percent(red)}\nВнутри в среднем на ${money(value)}${price}`,
+    title: `${name}\n${t.tile.tip({ red: percent(red), value: money(value), price: tile.price && money(tile.price) })}${rank ? `\n${t.tile.rank(rank)}` : ''}`,
   };
 }
 
-function createTile(tile, key, { gone, type, kind, red, sum, items, title }) {
+function createTile(tile, key, { gone, rank, type, kind, red, sum, items, title }) {
   const content = items
     ? [
       element('span', { className: 'tile-items' }, ...items.map(id => itemImage({ id }))),
       element('span', { className: 'tile-sum' }, red ? element('span', { className: 'red' }, red) : null, sum ? element('span', {}, sum) : null),
     ]
     : [element('span', { className: 'tile-type' }, type)];
-  const node = element('button', { type: 'button', className: 'tile', title, dataset: { key, kind, red: Boolean(red), gone } }, ...content);
+  const node = element('button', { type: 'button', className: 'tile', title, dataset: { key, kind, red: Boolean(red), gone, rank } },
+    ...content, rank ? element('span', { className: 'tile-rank' }, String(rank)) : null);
   node.style.gridArea = `${tile.y + 1} / ${tile.x + 1} / span ${tile.rows} / span ${tile.cols}`;
   node.setAttribute('aria-pressed', 'false');
   return node;
