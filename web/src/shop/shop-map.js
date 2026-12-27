@@ -217,11 +217,13 @@ export class ShopMap {
       return best.offset;
     }
     // Что-то не на своих местах. Если картинка устоялась, проверяем, не купили ли ящик.
-    const picture = `${hint} ${shop.tiles.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`)}`;
+    // Ползунок гаснет сам, а срезанные ящики то видны, то нет: по ним не судим.
+    const whole = shop.tiles.filter(tile => !tile.cut);
+    const picture = `${near} ${whole.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`)}`;
     const frames = this.#steady(picture);
     if (frames >= FRAMES.purchase && this.triedPurchase !== picture) {
       this.triedPurchase = picture;
-      const moved = [...new Set([near, best?.offset ?? 0, 0])].find(offset => this.#repack(shop, offset));
+      const moved = [...new Set([near, best?.offset ?? 0, 0])].find(offset => this.#repack(shop, offset, !best));
       if (moved !== undefined) return moved;
     }
     if (best) return best.offset;
@@ -261,7 +263,7 @@ export class ShopMap {
   }
 
   /** Игра уложила ящики заново после покупки: переносим отметки и цены на новые места. */
-  #repack(shop, offset) {
+  #repack(shop, offset, shifted) {
     const view = {
       tiles: shop.tiles.filter(tile => !tile.cut).map(tile => moveDown(tile, offset)),
       empty: emptyCells(shop, offset),
@@ -271,7 +273,7 @@ export class ShopMap {
     const tiles = this.present;
     const sure = tiles.filter(tile => tile.sure && (tile.y < view.from || tile.y + tile.rows > view.to));
     const refined = this.purchase && refinePurchase(this.purchase, tiles, { ...view, sure });
-    const result = refined || explainPurchase(tiles, view, this.lastCart);
+    const result = refined || explainPurchase(tiles, view, this.lastCart, shifted);
     if (!result) return false;
     if (!refined) {
       this.#addBought(result.removed);

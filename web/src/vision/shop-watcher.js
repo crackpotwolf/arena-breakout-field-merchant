@@ -1,7 +1,9 @@
 import { ShopMap } from '../shop/shop-map.js';
 import { moveDown, tileKey } from '../shop/tile.js';
+import { Wallet } from '../shop/wallet.js';
 import { HoverTracker } from './hover-tracker.js';
 import { LabelReader } from './label-reader.js';
+import { readMoney } from './money-reader.js';
 import { Picture } from './picture.js';
 import { PriceReader } from './price-reader.js';
 import { readBestQuality } from './quality-caption.js';
@@ -12,12 +14,15 @@ import { readTileState } from './tile-state.js';
 const CLOSED_AFTER = 700; // мс без лавки — торговец закрыт
 const NEXT_LAYOUT_AFTER = 1500; // мс без лавки — пробуем другое расположение интерфейса
 const MAX_FOR_SALE = 5; // обычно торговец покупает 3 предмета за рейд, берём с запасом
+const NEW_RAID_AFTER = 60000; // мс без лавки — деньги могли измениться без покупок
+const MONEY_EVERY = 4;
 const CAPTION_EVERY = 8; // строка под лавкой меняется редко
 
 /** Следит за лавкой кадр за кадром: ведёт карту, определяет ящик под курсором и его цену. */
 export class ShopWatcher {
   #map = new ShopMap();
   #hover = new HoverTracker();
+  #wallet = new Wallet();
   #labels;
   #typesByPrice = new Map();
   #prices;
@@ -57,6 +62,7 @@ export class ShopWatcher {
   reset() {
     this.#map.clear();
     this.#hover.reset();
+    this.#wallet.forget();
     this.#view = '';
   }
 
@@ -67,11 +73,15 @@ export class ShopWatcher {
     const shop = readShop(picture, region);
     if (!shop) return this.#lose(time);
 
+    if (time - this.#lastSeen > NEW_RAID_AFTER) this.#wallet.forget();
     let changed = !this.#open;
     this.#open = true;
     this.#lastSeen = time;
     if (this.#isSteady(shop)) {
+      const known = this.#map.bought.length;
       changed = this.#learn(picture, shop) || changed;
+      this.#judgePurchases(this.#map.bought.slice(known), picture, region);
+      if (this.#frames % MONEY_EVERY === 0) this.#wallet.see(readMoney(picture, region, this.#prices));
       if (this.#frames++ % CAPTION_EVERY === 0) changed = this.#learnQuality(picture, shop, region) || changed;
     }
     const { present } = this.#map;
@@ -108,6 +118,13 @@ export class ShopWatcher {
     const changed = this.#map.update(shop);
     if (this.#map.tiles.size < before) this.#hover.reset();
     return changed;
+  }
+
+  /** Запас у торговца общий: отмечаем, какие ящики купил сам игрок. */
+  #judgePurchases(bought, picture, region) {
+    if (!bought.length) return;
+    const isOwn = this.#wallet.isOwnPurchase(bought, readMoney(picture, region, this.#prices));
+    for (const tile of bought) tile.isOwn = isOwn;
   }
 
   #learnQuality(picture, shop, region) {

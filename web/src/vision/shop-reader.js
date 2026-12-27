@@ -3,6 +3,7 @@ import { findShopFrame } from './shop-frame.js';
 
 const MAX_SIDE = 3;
 const TALLEST = { 1: 2, 2: 3, 3: 2 }; // ширина ящика → сколько рядов он занимает самое большее
+const UNSURE = 'unsure'; // перегородка видна местами: её могла закрыть длинная подпись
 const ALMOST_WHOLE = 0.8; // нижний ряд лавки игра срезает примерно на десятую часть
 
 /**
@@ -52,14 +53,25 @@ function groupCells(picture, frame, lines) {
     else if (wall === null && !mayBeHidden) unclear[a] = unclear[b] = 1;
   };
 
+  const right = []; // перегородка справа от клетки
+  const below = []; // и под ней
   for (let i = 0; i < count; i++) {
     const row = Math.floor(i / COLUMNS);
     const col = i % COLUMNS;
-    if (col + 1 < COLUMNS) link(i, i + 1, hasWall(picture, frame, left + (col + 1) * cell, lines[row], true));
+    if (col + 1 < COLUMNS) right[i] = hasWall(picture, frame, left + (col + 1) * cell, lines[row], true);
+    if (row + 1 < lines.length) below[i] = hasWall(picture, frame, left + col * cell, lines[row + 1], false);
+  }
+  // Длинная подпись закрывает границу, но в соседнем ряду тех же двух ящиков она видна.
+  const seenNearby = i => [[i, i + COLUMNS], [i - COLUMNS, i - COLUMNS]]
+    .some(([upper, other]) => below[upper] === false && below[upper + 1] === false && right[other] === true);
+
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / COLUMNS);
+    if (i % COLUMNS + 1 < COLUMNS) link(i, i + 1, right[i] === UNSURE ? seenNearby(i) : right[i]);
     if (row + 1 < lines.length) {
       // Линия вплотную к верхнему краю не читается; обрезанный ящик выдаст отсутствие подписи.
       const hidden = lines[row + 1] <= top + cell;
-      link(i, i + COLUMNS, hasWall(picture, frame, left + col * cell, lines[row + 1], false), hidden);
+      link(i, i + COLUMNS, below[i] === UNSURE ? false : below[i], hidden);
     }
   }
 
@@ -89,10 +101,13 @@ function hasWall(picture, { top, bottom, cell, reach, wall }, x, y, vertical) {
     const px = Math.round(vertical ? x : x + k * cell);
     const py = Math.round(vertical ? y + k * cell : y);
     if (py - reach < top + 3 || py + reach > bottom) continue;
+    const contrast = vertical ? picture.acrossColumn(px, py, reach) : picture.acrossRow(px, py, reach);
     total++;
-    if ((vertical ? picture.acrossColumn(px, py, reach) : picture.acrossRow(px, py, reach)) >= wall) hits++;
+    if (contrast >= wall) hits++;
   }
-  return total < 5 ? null : hits / total >= 0.62;
+  if (total < 5) return null;
+  const share = hits / total;
+  return share >= 0.62 || (share >= 0.3 && UNSURE);
 }
 
 /** Есть ли подпись в левом верхнем углу. */

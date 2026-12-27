@@ -3,6 +3,7 @@ import { detailScale, tileBox } from './screen-layout.js';
 
 const DIGIT_WIDTH = 8;
 const DIGIT_HEIGHT = 12;
+const DIGIT_STEP = 0.7; // от цифры до цифры в долях высоты
 const MIN_SCORE = 0.72;
 
 const PANEL = 32; // фон подсказки темнее
@@ -87,14 +88,17 @@ export class PriceReader {
   }
 
   /** Цифра строкой или числом, как в образцах, либо null. */
-  recognise({ ratio, shape }) {
+  recognise(glyph) { return this.match(glyph).digit; }
+
+  /** То же вместе со сходством: { digit, score }. */
+  match({ ratio, shape }) {
     const picture = centered(shape);
     let best = { score: MIN_SCORE, digit: null };
     for (const sample of this.#digits) {
       const score = likeness(picture, sample.shape) - Math.abs(ratio - sample.ratio) * 0.6;
       if (score >= best.score) best = { score, digit: sample.digit };
     }
-    return best.digit;
+    return best;
   }
 }
 
@@ -127,7 +131,7 @@ function findStrike({ gray, width }, { left, right, top, bottom }, minLength) {
 }
 
 /** В английской игре разряды отделяет запятая: «100,000». Она намного ниже цифр. */
-function withoutCommas(glyphs) {
+export function withoutCommas(glyphs) {
   const tallest = Math.max(0, ...glyphs.map(({ height }) => height));
   return glyphs.filter(({ height }) => height > tallest * 0.6);
 }
@@ -167,8 +171,11 @@ function darkShare(picture, x, y, k) {
   return dark / total;
 }
 
-/** Делит строку на отдельные цифры и приводит каждую к одному размеру. */
-export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap) {
+/**
+ * Делит строку на отдельные цифры и приводит каждую к одному размеру.
+ * @param shift если цифры могут касаться друг друга: на сколько точек сдвинуть разрез от ровных долей
+ */
+export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap, shift = null) {
   let high = 0;
   let low = 255;
   for (let y = top; y < bottom; y++) {
@@ -190,6 +197,11 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap)
     return false;
   };
 
+  const trim = box => {
+    while (!rowHasInk(box.top, box.left, box.right)) box.top++;
+    while (!rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
+  };
+
   const glyphs = [];
   for (let x = left; x < right; x++) {
     if (!columnHasInk(x)) {
@@ -198,18 +210,29 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap)
     }
     const box = { left: x, right: x, top, bottom };
     while (box.right < right && columnHasInk(box.right)) box.right++;
-    while (!rowHasInk(box.top, box.left, box.right)) box.top++;
-    while (!rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
-    glyphs.push({
-      right: box.right,
-      top: box.top,
-      height: box.bottom - box.top,
-      ratio: (box.right - box.left) / (box.bottom - box.top),
-      shape: resample(gray, width, box).map(value => Math.min(1, Math.max(0, (value - low) / (high - low)))),
-    });
     x = box.right;
+    trim(box);
+    for (const part of shift === null ? [box] : splitTouching(box, shift)) {
+      trim(part);
+      glyphs.push({
+        left: part.left,
+        right: part.right,
+        top: part.top,
+        height: part.bottom - part.top,
+        ratio: (part.right - part.left) / (part.bottom - part.top),
+        shape: resample(gray, width, part).map(value => Math.min(1, Math.max(0, (value - low) / (high - low)))),
+      });
+    }
   }
   return glyphs;
+}
+
+/** Режет слипшиеся цифры на части почти одной ширины. */
+function splitTouching(box, shift) {
+  const width = box.right - box.left;
+  const count = Math.max(1, Math.round(width / (box.bottom - box.top) / DIGIT_STEP));
+  const edge = i => box.left + Math.round(i * width / count) + (i > 0 && i < count ? shift : 0);
+  return Array.from({ length: count }, (_, i) => ({ ...box, left: edge(i), right: edge(i + 1) }));
 }
 
 /** Плавно вписывает прямоугольник картинки в размер образца цифры. */

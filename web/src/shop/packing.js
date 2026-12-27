@@ -10,6 +10,9 @@ import { COLUMNS, SHOP_ROWS, isVacant, overlaps, tileArea, tileKey } from './til
  * который сошёлся с тем, что видно после покупки.
  */
 const MAX_VARIANTS = 24;
+/** Доля ящиков, которых может быть не видно: обычно и когда сдвинулась почти вся лавка. */
+const MAY_BE_HIDDEN = 0.08;
+const MAY_BE_HIDDEN_AFTER_SHIFT = 0.15; // подсказка с ценой закрывает до трёх ящиков
 /** С таким числом расхождений вариант уже не спасти. */
 const HOPELESS = 3;
 /** Если уложилось меньше, какой-то ящик ещё не попал на карту, и судить рано. */
@@ -141,15 +144,17 @@ const total = (tiles, check) => tiles.map(check).reduce((sum, { good, bad, clash
  * Поэтому сверяем и подписи, и клетки, которые опустели.
  * @param tiles ящики до покупки
  * @param cart ключи ящиков, которые последними лежали в корзине
+ * @param shifted почти ничего не осталось на месте: подсказкой это не объяснить, лавку точно переложили
  * @returns { laid, removed } или null, если покупкой это не объяснить
  */
-export function explainPurchase(tiles, view, cart = new Set()) {
+export function explainPurchase(tiles, view, cart = new Set(), shifted = false) {
   // При равенстве побеждает первый вариант, поэтому начинаем с того, что лежало в корзине.
   const inCart = tiles.filter(tile => cart.has(tileKey(tile)));
   const single = [...(inCart.length ? [inCart] : []), ...[...inCart, ...tiles].map(tile => [tile])];
   const pairs = tiles.flatMap((tile, i) => tiles.slice(i + 1).map(other => [tile, other]));
   const before = total(tiles, checkWith(view));
-  return findBest(tiles, single, view, before) ?? findBest(tiles, pairs, view, before);
+  const hidden = shifted ? MAY_BE_HIDDEN_AFTER_SHIFT : MAY_BE_HIDDEN;
+  return findBest(tiles, single, view, before, hidden) ?? findBest(tiles, pairs, view, before, hidden);
 }
 
 /** Уточняет укладку после уже найденной покупки, когда стала видна другая часть лавки. */
@@ -157,7 +162,7 @@ export function refinePurchase({ tiles, removed }, current, view) {
   return findBest(tiles, [removed], view, total(current, checkWith(view)));
 }
 
-function findBest(tiles, options, view, before) {
+function findBest(tiles, options, view, before, hidden = MAY_BE_HIDDEN) {
   if (!before.clash) return null; // ничто не противоречит прежней укладке
   const check = checkWith(view);
   let best = null;
@@ -166,11 +171,12 @@ function findBest(tiles, options, view, before) {
     if (!found || found.laid.length + removed.length < tiles.length * MOST_TILES) continue;
     const extra = found.complete ? Math.max(0, view.tiles.length + (view.sure?.length ?? 0) - found.good - found.bad) : 0;
     const bad = found.bad + extra;
-    if (!best || bad < best.bad) best = { laid: found.laid, removed, good: found.good, bad, clash: found.clash };
+    if (!best || bad < best.bad) best = { laid: found.laid, removed, good: found.good, bad, extra, clash: found.clash };
     if (best.bad === 0) break;
   }
   // Ничто не должно противоречить новой укладке. Подсказка с ценой закрывает линии, и сетка
   // читается неверно: тогда ждём чистого кадра. Немного ящиков может быть просто не видно.
-  const isExplained = best && best.clash === 0 && best.good >= 4 && best.bad <= Math.floor(best.good * 0.08);
+  const isExplained = best && best.clash === 0 && best.good >= 4
+    && best.extra <= Math.floor(best.good * MAY_BE_HIDDEN) && best.bad <= Math.floor(best.good * hidden);
   return isExplained && best.bad < before.bad ? best : null;
 }

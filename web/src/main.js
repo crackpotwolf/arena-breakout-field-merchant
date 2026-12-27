@@ -217,8 +217,9 @@ class App {
   #update(shop) {
     const isSameShop = shop.bought.length >= this.#shop.bought.length;
     const bought = shop.bought.slice(isSameShop ? this.#shop.bought.length : 0);
-    for (const tile of bought) this.#ledger.add(tile, this.#judge(tile));
-    if (bought.length) this.#ledgerView.render();
+    const own = bought.filter(tile => tile.isOwn); // остальное купили другие игроки
+    for (const tile of own) this.#ledger.add(tile, this.#judge(tile));
+    if (own.length) this.#ledgerView.render();
 
     const before = this.#best;
     this.#shop = shop;
