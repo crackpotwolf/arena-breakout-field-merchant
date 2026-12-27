@@ -19,9 +19,11 @@ export function cellsOf({ x, y, cols, rows }) {
   return Array.from({ length: cols * rows }, (_, i) => `${x + i % cols}:${y + Math.floor(i / cols)}`);
 }
 
-/** Пусто ли на месте ящика. Судим по рядам от from до to, остальные не видны. */
+/**
+ * Пусто ли на месте ящика. Судим по рядам от from до to, остальные не видны. Если верх ящика
+ * ушёл за край, судить нельзя: его нижняя клетка без подписи сама похожа на пустую.
+ */
 export function isVacant(tile, { empty, from, to }) {
-  const top = Math.max(tile.y, from);
-  const rows = Math.min(tile.y + tile.rows, to) - top;
-  return rows > 0 && cellsOf({ ...tile, y: top, rows }).every(cell => empty.has(cell));
+  const rows = Math.min(tile.y + tile.rows, to) - tile.y;
+  return tile.y >= from && rows > 0 && cellsOf({ ...tile, rows }).every(cell => empty.has(cell));
 }

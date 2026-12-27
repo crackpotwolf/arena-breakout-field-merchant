@@ -39,6 +39,7 @@ export class ShopMap {
     /** Ключ → ящик { x, y, cols, rows, type, rarity, cart, price, cost, scan, gone }. price — обычная цена, cost — со скидкой. */
     this.tiles = new Map();
     this.offset = null; // ряд лавки, который сейчас первый на экране
+    this.anchor = null; // как стояли сетка и ползунок, когда определили offset
     this.view = null;
     this.changed = true;
     this.waiting = null;
@@ -62,11 +63,26 @@ export class ShopMap {
     return [...this.tiles.values()].filter(tile => !tile.gone);
   }
 
+  /**
+   * Ряд, который сейчас первый на экране, или null, если лавку сдвинули, а новое место ещё не
+   * определили. Со старым местом звуки достались бы не тем ящикам.
+   */
+  offsetFor(shop) {
+    if (this.offset === null || Math.abs(shop.phase - this.anchor.phase) >= 3) return null;
+    const from = shop.scroll?.from ?? null;
+    const { scroll } = this.anchor;
+    if (from === null || scroll === null || Math.abs(from - scroll) < 0.015) return this.offset;
+    // Ползунок мог закрыться подсказкой с ценой. Тогда смотрим, на местах ли ящики.
+    const { same } = this.#compare(shop, this.offset);
+    return same >= Math.max(3, shop.tiles.length / 2) ? this.offset : null;
+  }
+
   /** Дополняет карту тем, что видно на кадре. Возвращает true, если что-то изменилось. */
   update(shop) {
     if (shop.tiles.length < 3) return false;
     const offset = this.#locate(shop);
     if (offset === null) return false;
+    this.anchor = { phase: shop.phase, scroll: shop.scroll?.from ?? null };
     if (offset !== this.offset) this.changed = true;
     this.offset = offset;
     this.view = { from: offset - shop.phase / shop.cell, rows: (shop.bottom - shop.top) / shop.cell };

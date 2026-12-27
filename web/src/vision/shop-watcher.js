@@ -74,7 +74,8 @@ export class ShopWatcher {
       changed = this.#learn(picture, shop) || changed;
       if (this.#frames++ % CAPTION_EVERY === 0) changed = this.#learnQuality(picture, shop, region) || changed;
     }
-    const { offset, present } = this.#map;
+    const { present } = this.#map;
+    const offset = this.#map.offsetFor(shop);
     const hover = offset === null || !this.#isBuying ? null : this.#hover.read(picture, shop, present, offset);
     if (hover) changed = this.#learnPrice(picture, shop, hover) || changed;
     return { open: true, hover, ...(changed && { map: this.snapshot }) };
