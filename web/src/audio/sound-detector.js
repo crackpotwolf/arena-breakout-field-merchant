@@ -12,18 +12,23 @@ const FIRST_LAG = BLOCK - TEMPLATE_LENGTH - HOP;
 
 const LOW_BIN = Math.floor(120 * BLOCK / RATE);
 const HIGH_BIN = Math.floor(10000 * BLOCK / RATE);
-const NOISE_BLOCKS = 32;
+const NOISE_BLOCKS = 8;
+/**
+ * Во сколько раз шум прямо сейчас важнее фона за последние секунды. Голос и стрельба громкие
+ * и короткие: без этого они заглушали ящики.
+ */
+const SUDDEN_NOISE = 4;
 
 const THRESHOLD = 0.33;
 const MERGE_SECONDS = 0.09;
 /** Столько секунд после звука слабые и тихие совпадения считаем его хвостом. */
 const TAIL_SECONDS = 0.5;
 
-/** Полосы шириной около 1/6 октавы: в них измеряем фоновый шум. */
+/** Полосы шириной около 1/12 октавы: в них измеряем шум. */
 const BANDS = (() => {
   const bands = [];
   for (let from = LOW_BIN; from < HIGH_BIN;) {
-    const to = Math.min(HIGH_BIN, Math.max(from + 8, Math.round(from * 1.12)));
+    const to = Math.min(HIGH_BIN, Math.max(from + 4, Math.round(from * 1.06)));
     bands.push({ from, to });
     from = to;
   }
@@ -112,7 +117,7 @@ export class SoundDetector {
     return this.#release((this.position + FIRST_LAG + HOP) / RATE - MERGE_SECONDS);
   }
 
-  /** Вес частоты обратен шуму на ней. Шум — нижние 30% уровней за последние секунды. */
+  /** Вес частоты обратен шуму на ней: нижние 30% уровней за последние секунды плюс то, что звучит сейчас. */
   #updateWeight() {
     const re = this.#re;
     const im = this.#im;
@@ -124,8 +129,9 @@ export class SoundDetector {
     if (this.noise.length > NOISE_BLOCKS) this.noise.shift();
 
     BANDS.forEach(({ from, to }, band) => {
-      const levels = this.noise.map(block => block[band]).sort((a, b) => a - b);
-      const floor = levels[Math.floor(levels.length * 0.3)];
+      const levels = this.noise.map(block => block[band]);
+      const now = levels.at(-1);
+      const floor = levels.sort((a, b) => a - b)[Math.floor(levels.length * 0.3)] + SUDDEN_NOISE * now;
       // Добавка не даёт пустым частотам получить бесконечный вес.
       this.#weight.fill(1 / (floor + 1e-6), from, to);
     });

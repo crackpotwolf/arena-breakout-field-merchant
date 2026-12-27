@@ -2,10 +2,12 @@ import { COLUMNS } from '../shop/tile.js';
 import { findShopFrame } from './shop-frame.js';
 
 const MAX_SIDE = 3;
+const TALLEST = { 1: 2, 2: 3, 3: 2 }; // ширина ящика → сколько рядов он занимает самое большее
+const ALMOST_WHOLE = 0.8; // нижний ряд лавки игра срезает примерно на десятую часть
 
 /**
  * Читает лавку с картинки. Возвращает null, если её там нет, иначе рамку и
- * tiles — ящики, видимые целиком; empty — пустые клетки; rows — число целых рядов;
+ * tiles — ящики, видимые целиком (cut — кроме узкой полоски снизу); empty — пустые клетки; rows — число целых рядов;
  * scroll — место ползунка. Ряды считаются от первого целого на экране.
  */
 export function readShop(picture, region) {
@@ -18,11 +20,16 @@ export function readShop(picture, region) {
   for (let y = top + phase + first * cell; y < bottom - 3; y += cell) lines.push(y);
   const isWhole = row => lines[row] >= top - 3 && lines[row] + cell <= bottom - 1;
 
+  const isAlmostWhole = row => lines[row] >= top - 3 && lines[row] + cell * ALMOST_WHOLE <= bottom;
+
   const tiles = [];
   const empty = [];
   for (const { x, row, cols, rows } of groupCells(picture, frame, lines)) {
-    if (!isWhole(row) || !isWhole(row + rows - 1)) continue;
-    if (hasLabel(picture, frame.left + x * cell, lines[row], cell)) tiles.push({ x, y: row + first, cols, rows });
+    const last = row + rows - 1;
+    // Размер срезанного снизу ящика известен, только если выше он быть не может.
+    const cut = !isWhole(last) && rows === TALLEST[cols] && isAlmostWhole(last);
+    if (!isWhole(row) || !(isWhole(last) || cut)) continue;
+    if (hasLabel(picture, frame.left + x * cell, lines[row], cell)) tiles.push({ x, y: row + first, cols, rows, ...(cut && { cut }) });
     else if (cols * rows === 1) empty.push({ x, y: row + first });
     // Большой ящик без подписи — нижняя часть того, чей верх ушёл за край.
   }

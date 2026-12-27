@@ -9,7 +9,11 @@ const POINTS = [[0.12, 0.62], [0.12, 0.88], [0.32, 0.92], [0.5, 0.92], [0.68, 0.
 const LIT_FROM = 8; // подсветка разгорается не сразу
 const LIT_FROM_IN_CART = 12; // ящик в корзине и без курсора светлее соседей
 const LIT_SHARE = 0.3; // остальное может закрывать подсказка
+/** Подсказка закрыла почти весь ящик: хватит и меньшей доли, если светлое почти всё, что осталось видно. */
+const LIT_SHARE_COVERED = 0.12;
+const LIT_OF_VISIBLE = 0.6;
 const ENOUGH_NEIGHBOURS = 4;
+const MAY_BE_CUT = 0.2; // на столько клетки ящик может уходить за нижний край
 
 const NOISE = 4; // меньшие изменения яркости не считаем
 const TOO_BRIGHT = 60; // это уже текст подсказки или курсор
@@ -34,7 +38,7 @@ export class HoverTracker {
     for (const tile of tiles) {
       const local = moveDown(tile, -offset);
       const box = tileBox(shop, local);
-      if (box.y < shop.top - 3 || box.y + box.height > shop.bottom + 2) continue;
+      if (box.y < shop.top - 3 || box.y + box.height > shop.bottom + shop.cell * MAY_BE_CUT) continue;
       const points = backgroundOf(picture, shop, local);
       const key = tileKey(tile);
       if (!tile.rarity) {
@@ -68,12 +72,16 @@ export class HoverTracker {
 /** Ключ закрытого ящика, который светлее остальных, или null. */
 function brighterThanNeighbours(closed, usual) {
   if (usual === null || !closed.length) return null;
-  const shares = closed.map(({ key, points, from }) => {
+  const tiles = closed.map(({ key, points, from }) => {
     const lit = points.filter(value => value >= usual + from && value <= usual + TOO_BRIGHT).length;
-    return { key, share: lit / points.length };
+    const visible = points.filter(value => value > usual - LIT_FROM).length; // подсказка темнее ящиков
+    return { key, share: lit / points.length, ofVisible: lit / Math.max(visible, 1) };
   }).sort((a, b) => b.share - a.share);
-  const [first, second] = shares;
-  return first.share >= LIT_SHARE && first.share >= (second?.share ?? 0) + 0.15 ? first.key : null;
+  const [first, second] = tiles;
+  if (first.share >= LIT_SHARE) return first.share >= (second?.share ?? 0) + 0.15 ? first.key : null;
+
+  const covered = tiles.filter(tile => tile.share >= LIT_SHARE_COVERED && tile.ofVisible >= LIT_OF_VISIBLE);
+  return covered.length === 1 ? covered[0].key : null;
 }
 
 function backgroundOf(picture, shop, tile) {

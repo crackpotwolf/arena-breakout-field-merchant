@@ -4,14 +4,18 @@ import { SoundMatcher } from './sound-matcher.js';
 
 const url = path => new URL(path, import.meta.url);
 
-const DISPLAY_OPTIONS = {
+/**
+ * Чей звук слушаем: 'window' — только игры, тогда разговоры в Discord и музыка не мешают;
+ * 'system' — всего компьютера. Второй нужен, если Chrome не отдаёт звук одного окна.
+ */
+const displayOptions = audioSource => ({
   video: { displaySurface: 'window', frameRate: { ideal: 30, max: 30 } },
   audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false, restrictOwnAudio: true },
   systemAudio: 'include',
-  windowAudio: 'system',
+  windowAudio: audioSource,
   audioSelection: 'preferred', // просим Chrome сразу включить звук
   selfBrowserSurface: 'exclude',
-};
+});
 
 export const isSupported = () => Boolean(navigator.mediaDevices?.getDisplayMedia) && 'MediaStreamTrackProcessor' in globalThis;
 
@@ -36,8 +40,8 @@ export class GameSession extends EventTarget {
   #active = true;
 
   /** Спрашивает у пользователя окно игры. Без звука работать нельзя, поэтому бросает ошибку. */
-  static async connect({ sounds, vision }) {
-    const stream = await navigator.mediaDevices.getDisplayMedia(DISPLAY_OPTIONS);
+  static async connect({ sounds, vision }, audioSource) {
+    const stream = await navigator.mediaDevices.getDisplayMedia(displayOptions(audioSource));
     if (!stream.getAudioTracks().length) {
       stream.getTracks().forEach(track => track.stop());
       throw new NoSoundError();

@@ -263,7 +263,7 @@ export class ShopMap {
   /** Игра уложила ящики заново после покупки: переносим отметки и цены на новые места. */
   #repack(shop, offset) {
     const view = {
-      tiles: shop.tiles.map(tile => moveDown(tile, offset)),
+      tiles: shop.tiles.filter(tile => !tile.cut).map(tile => moveDown(tile, offset)),
       empty: emptyCells(shop, offset),
       from: offset,
       to: offset + shop.rows,

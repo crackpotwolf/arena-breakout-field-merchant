@@ -19,6 +19,9 @@ import { RaidPicker } from './ui/raid-picker.js';
 import { bindThemeButton, labelThemeButton } from './ui/theme-button.js';
 import { labelVersion, loadVersion } from './ui/version-link.js';
 
+const AUDIO_KEY = 'audio';
+const SILENCE = 1e-5;
+const SILENT_TOO_LONG = 10000; // мс
 const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null };
 
 /** Страница: связывает подключение к игре, расчёт шансов и отображение. */
@@ -33,6 +36,7 @@ class App {
   #shop = NOTHING;
   #isOpen = false; // виден ли торговец
   #best = []; // ключи лучших покупок
+  #silentSince = null;
   #focus = null;
   #ledger = new Ledger(settings);
   #ledgerView = null;
@@ -109,8 +113,12 @@ class App {
     byId('listen').disabled = true;
     this.#say(() => t.status.chooseWindow, 'wait');
     try {
-      this.#session = await GameSession.connect(this.#samples);
+      this.#session = await GameSession.connect(this.#samples, this.#audioSource);
     } catch (error) {
+      if (error instanceof NoSoundError && this.#audioSource === 'window') {
+        this.#useSystemAudio();
+        return;
+      }
       this.#say(() => explain(error), 'error');
       return;
     } finally {
@@ -120,14 +128,36 @@ class App {
     on('look', look => this.#onLook(look));
     on('map', ({ map }) => this.#update(map));
     on('sound', match => this.#onSound(match));
-    on('level', ({ peak }) => showLevel(peak));
+    on('level', ({ peak }) => this.#onLevel(peak));
     on('failed', ({ text }) => this.#say(() => t.status.crashed(text), 'error'));
     on('ended', () => this.#stop(() => t.status.ended));
 
     this.#showConnected(true);
     this.#focus = null;
+    this.#silentSince = null;
     this.#update(NOTHING);
     this.#say(() => t.status.openMerchant, 'wait');
+  }
+
+  get #audioSource() { return settings.get(AUDIO_KEY) ?? 'window'; }
+
+  /** Chrome не отдал звук одной игры: в следующий раз попросим звук всего компьютера. */
+  #useSystemAudio() {
+    settings.set(AUDIO_KEY, 'system');
+    this.#say(() => t.status.gameIsSilent, 'error');
+  }
+
+  /** Открытый торговец без единого звука — признак, что звук окна до нас не доходит. */
+  #onLevel(peak) {
+    showLevel(peak);
+    if (peak > SILENCE || !this.#isOpen || this.#audioSource !== 'window') {
+      this.#silentSince = null;
+      return;
+    }
+    this.#silentSince ??= performance.now();
+    if (performance.now() - this.#silentSince < SILENT_TOO_LONG) return;
+    this.#stop(() => '');
+    this.#useSystemAudio();
   }
 
   #stop(message) {

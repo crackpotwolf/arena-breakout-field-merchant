@@ -35,7 +35,7 @@ Runs right in Chrome or Edge on a computer, nothing to install
 ## How to use
 
 1. Open **[LootSense](https://crackpotwolf.github.io/arena-breakout-field-merchant/)** and choose your map and mode.
-2. Press **“Listen to the game”**, pick the game window and make sure “Also share system audio” is on.
+2. Press **“Listen to the game”**, pick the game window and make sure audio sharing is turned on below.
 3. Open the merchant. Hover over a crate, wait for the price and drag it. Go on to the next one: there is nothing else to press.
 
 ## Colours
@@ -55,7 +55,7 @@ The number on a crate is the average profit over many purchases, not a promise.
 
 **Where do the picture and sound go?** Nowhere. Everything runs on your computer.
 
-**No sound?** Turn on “Also share system audio” in Chrome's sharing window.
+**No sound?** Turn on audio sharing at the bottom of Chrome's sharing window.
 
 **Does it work with the English client?** It should: the program learns unfamiliar crate names from their prices. This has not been checked on a real English client yet.
 
