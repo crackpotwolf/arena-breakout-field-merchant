@@ -3,8 +3,9 @@ import { BANNER } from './screen-layout.js';
 
 /** На маленьком экране тонкие линии размыты, поэтому пороги ниже. */
 const LIMITS = {
-  sharp: { edge: 28, frame: 1.1, wall: 26 },
-  blurred: { edge: 13, frame: 0.7, wall: 15 },
+  sharp: { edge: 28, frame: 1.1 },
+  blurred: { edge: 13, frame: 0.7 },
+  dark: { edge: 13, frame: 1.8 }, // линии слабые, зато сплошные: иначе лавкой покажется трава
 };
 
 /**
@@ -12,9 +13,14 @@ const LIMITS = {
  * phase — отступ первой целой линии от верха: он меняется, когда лавку листают.
  */
 export function findShopFrame(picture, region) {
+  // На тёмной картинке линии слабее, чем обычно на таком экране: тогда ищем слабые, но сплошные.
+  if (region.scale < 0.85) return findFrame(picture, region, LIMITS.blurred);
+  return findFrame(picture, region, LIMITS.sharp) ?? findFrame(picture, region, LIMITS.dark);
+}
+
+function findFrame(picture, region, limits) {
   const { cell } = region;
   const reach = Math.max(3, Math.round(cell * 0.06));
-  const limits = region.scale < 0.85 ? LIMITS.blurred : LIMITS.sharp;
 
   const sides = findSides(picture, region, reach, limits);
   if (!sides) return null;
@@ -27,7 +33,7 @@ export function findShopFrame(picture, region) {
   if (phase === null) return null;
   // Наружная рамка чуть смещена относительно сетки, поэтому уточняем по самим линиям.
   const left = settle(columnBrightness(picture, edge, right, top, bottom, reach), edge, cell, COLUMNS, 3.5);
-  return { left, right, top, bottom, cell, phase, reach, wall: limits.wall };
+  return { left, right, top, bottom, cell, phase, reach };
 }
 
 /** Боковые линии: они непрерывны сверху донизу, в отличие от линий между ящиками. */

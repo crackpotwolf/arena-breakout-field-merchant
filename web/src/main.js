@@ -23,7 +23,7 @@ import { labelVersion, loadVersion } from './ui/version-link.js';
 const AUDIO_KEY = 'audio';
 const SILENCE = 1e-5;
 const SILENT_TOO_LONG = 10000; // мс
-const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null, limit: null };
+const NOTHING = { tiles: [], view: null, height: 0, bought: [], quality: null, limit: null };
 
 /** Страница: связывает подключение к игре, расчёт шансов и отображение. */
 class App {
@@ -39,6 +39,7 @@ class App {
   #best = []; // ключи лучших покупок
   #silentSince = null;
   #focus = null;
+  #doubtful = null; // { key, id } — последний звук, который противоречит остальному
   #ledger = new Ledger(settings);
   #ledgerView = null;
   #chime = new Chime();
@@ -59,6 +60,7 @@ class App {
     const [loot, labels, digits, caption] = await Promise.all(['loot', 'labels', 'digits', 'caption'].map(loadJson));
     this.#odds = new Odds(loot);
     this.#ledgerView = new LedgerView(this.#ledger, new Map(loot.items.map(item => [item.id, item])));
+    this.#ledgerView.render();
     this.#picker = new RaidPicker(loot.raids, { onChange: () => this.#render() });
     this.#samples = {
       sounds: await loadSounds(loot.sounds, 'assets/sounds'),
@@ -201,7 +203,12 @@ class App {
       if (this.#shop.tiles.length) this.#say(() => t.status.missed, 'wait');
       return;
     }
-    if (!this.#judge({ ...tile, scan: sound })) { // таких предметов не бывает: послышалось
+    const verdict = this.#judge({ ...tile, scan: sound });
+    // Таких предметов не бывает или они противоречат тому, что пишет игра: скорее всего, послышалось.
+    // Противоречивый звук запоминаем, только если он повторился на том же ящике.
+    const isRepeated = this.#doubtful?.key === key && this.#doubtful.id === sound.id;
+    this.#doubtful = verdict?.conflict ? { key, id: sound.id } : null;
+    if (!verdict || (verdict.conflict && !isRepeated)) {
       this.#say(() => t.status.mismatch, 'wait');
       return;
     }
@@ -240,7 +247,7 @@ class App {
   }
 
   #render() {
-    const { tiles, view, height, sawBottom, quality, limit } = this.#shop;
+    const { tiles, view, height, quality, limit } = this.#shop;
     const judged = tiles.map(tile => ({ tile, verdict: this.#judge(tile) }));
     const best = bestBuys(judged);
     const entries = judged.map(entry => ({ ...entry, rank: best.indexOf(entry) + 1 || null }));
@@ -257,7 +264,7 @@ class App {
     const isPartial = this.#isOpen && view && height > view.rows;
     this.#board.render(entries, isPartial ? view : null, height);
     this.#board.focus = this.#focus;
-    this.#lists.render(entries, sawBottom);
+    this.#lists.render(entries);
     const focused = entries.find(({ tile }) => tileKey(tile) === this.#focus);
     renderDetail(focused);
     this.#mini.update({ entry: focused, best });

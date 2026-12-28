@@ -23,6 +23,7 @@ const line = (...content) => element('p', {}, ...content);
 const dim = text => element('p', { className: 'dim' }, text);
 
 function describe(tile, verdict) {
+  if (verdict.conflict) return [line(t.detail.conflict)];
   const { red, value, low, high, items } = verdict;
   return [
     line(`${t.detail.redChance} `, element('strong', { className: red > 0 ? 'red' : '' }, percent(red)), `, ${t.detail.value(money(value))}`),

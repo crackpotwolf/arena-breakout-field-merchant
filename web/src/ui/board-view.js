@@ -81,6 +81,7 @@ export class BoardView {
 function describe(tile, verdict, rank) {
   const name = `${typeName(tile)}, ${placeName(tile)}`;
   if (!tile.scan || !verdict) return { gone: tile.gone, type: typeLabel(tile), title: `${name}: ${t.tile.notChecked}` };
+  if (verdict.conflict) return { gone: tile.gone, kind: 'conflict', type: `? ${typeLabel(tile)}`, title: `${name}\n${t.detail.conflict}` };
   const { red, value, profit, luck, items } = verdict;
   const risky = isRisky(verdict);
   const hasRed = red >= NOTABLE_RED;

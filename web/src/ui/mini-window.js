@@ -58,6 +58,7 @@ export class MiniWindow {
 }
 
 function describe({ tile, verdict }) {
+  if (verdict.conflict) return element('p', {}, `${typeName(tile)}, ${placeName(tile)}: ${t.detail.conflict}`);
   const { items, red, value, profit } = verdict;
   return element('div', { className: 'mini-last' },
     itemImage(items[0]),

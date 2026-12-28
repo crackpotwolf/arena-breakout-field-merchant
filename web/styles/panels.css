@@ -27,6 +27,9 @@
 .detail-items [data-rarity="6"] .item-name { color: var(--red-text); }
 .detail-items [data-rarity="5"] .item-name { color: var(--gold-text); }
 
+.purchases-top { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.purchases-top .button-plain { padding: 3px 12px; font-size: 13px; }
+#purchases-list { max-height: 520px; overflow: auto; }
 .purchases-total { margin-bottom: 10px; }
 .purchase {
   display: grid;

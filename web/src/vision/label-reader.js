@@ -23,12 +23,12 @@ const SAME_LABEL = 0.66;
  */
 export class LabelReader {
   #samples;
-  #groups = []; // { label, strip, places, types }
+  #groups = []; // { label, letters, places, types }
   #known = new Map(); // место → { strip, found }: пока картинка та же, заново не читаем
 
   /** @param samples [{ type, strip }], strip — яркость точек в base64 */
   constructor(samples) {
-    this.#samples = samples.map(({ type, strip }) => ({ type, strip: Uint8Array.from(atob(strip), char => char.charCodeAt(0)) }));
+    this.#samples = samples.map(({ type, strip }) => ({ type, letters: lettersOf(Uint8Array.from(atob(strip), char => char.charCodeAt(0))) }));
   }
 
   /**
@@ -58,16 +58,17 @@ export class LabelReader {
   /** Тип строкой, если подошёл образец, иначе группа похожих надписей. */
   #recognise(strip, place) {
     const scores = new Map();
+    const lengths = lengthsOf(strip);
     for (const sample of this.#samples) {
-      scores.set(sample.type, Math.max(scores.get(sample.type) ?? 0, compare(sample.strip, strip)));
+      scores.set(sample.type, Math.max(scores.get(sample.type) ?? 0, compare(sample.letters, strip, lengths)));
     }
     const [best, other] = [...scores].sort((a, b) => b[1] - a[1]);
     if (best?.[1] >= MIN_SCORE && best[1] - (other?.[1] ?? 0) >= MIN_LEAD) return best[0];
 
-    const closest = this.#groups.map(known => ({ known, score: compare(known.strip, strip) })).sort((a, b) => b.score - a.score)[0];
+    const closest = this.#groups.map(known => ({ known, score: compare(known.letters, strip, lengths) })).sort((a, b) => b.score - a.score)[0];
     let group = closest?.score >= SAME_LABEL ? closest.known : null;
     if (!group) {
-      group = { label: `#${this.#groups.length + 1}`, strip, places: new Set(), types: null };
+      group = { label: `#${this.#groups.length + 1}`, letters: lettersOf(strip), places: new Set(), types: null };
       this.#groups.push(group);
     }
     group.places.add(place);
@@ -94,32 +95,58 @@ function isSame(a, b) {
   return difference < a.length; // в среднем меньше единицы яркости на точку
 }
 
-/** Лучшая похожесть при небольших сдвигах. Первая строка и вся подпись проверяются обе. */
-function compare(sample, strip) {
-  let best = 0;
+/**
+ * Точки букв образца. Почти весь образец пустой, и умножать нули незачем: так сравнение
+ * в несколько раз быстрее, а результат тот же.
+ */
+function lettersOf(strip) {
+  const part = (from, to) => {
+    const places = [];
+    for (let y = from; y < to; y++) {
+      for (let x = EDGE; x < WIDTH - EDGE; x++) if (strip[y * WIDTH + x]) places.push(y * WIDTH + x);
+    }
+    return { places: Int32Array.from(places), values: Float32Array.from(places, i => strip[i]) };
+  };
+  const line = part(EDGE, FIRST_LINE - EDGE);
+  const rest = part(FIRST_LINE - EDGE, HEIGHT - EDGE);
+  const squares = ({ values }) => values.reduce((sum, value) => sum + value * value, 0);
+  return { line, rest, lineSquares: squares(line), squares: squares(line) + squares(rest) };
+}
+
+/** Суммы квадратов надписи для каждого сдвига: они нужны при сравнении с любым образцом. */
+function lengthsOf(strip) {
+  const squares = (dx, dy, from, to) => {
+    let sum = 0;
+    for (let y = from + dy; y < to + dy; y++) {
+      for (let x = EDGE + dx; x < WIDTH - EDGE + dx; x++) sum += strip[y * WIDTH + x] ** 2;
+    }
+    return sum;
+  };
+  const lengths = [];
   for (let dy = -SHIFT; dy <= SHIFT; dy++) {
     for (let dx = -SHIFT; dx <= SHIFT; dx++) {
-      const line = shiftedLikeness(sample, strip, dx, dy, FIRST_LINE);
-      if (line > best) best = Math.max(best, Math.min(line, shiftedLikeness(sample, strip, dx, dy, HEIGHT)));
+      const line = squares(dx, dy, EDGE, FIRST_LINE - EDGE);
+      lengths.push({ offset: dy * WIDTH + dx, line, all: line + squares(dx, dy, FIRST_LINE - EDGE, HEIGHT - EDGE) });
     }
+  }
+  return lengths;
+}
+
+/** Лучшая похожесть при небольших сдвигах. Первая строка и вся подпись проверяются обе. */
+function compare(letters, strip, lengths) {
+  let best = 0;
+  for (const { offset, line, all } of lengths) {
+    const common = product(letters.line, strip, offset);
+    const first = common / Math.sqrt(letters.lineSquares * line + 1);
+    if (first <= best) continue;
+    const whole = (common + product(letters.rest, strip, offset)) / Math.sqrt(letters.squares * all + 1);
+    best = Math.max(best, Math.min(first, whole));
   }
   return best;
 }
 
-function shiftedLikeness(a, b, dx, dy, height) {
-  let ab = 0;
-  let aa = 0;
-  let bb = 0;
-  for (let y = EDGE; y < height - EDGE; y++) {
-    const rowA = y * WIDTH;
-    const rowB = (y + dy) * WIDTH + dx;
-    for (let x = EDGE; x < WIDTH - EDGE; x++) {
-      const p = a[rowA + x];
-      const q = b[rowB + x];
-      ab += p * q;
-      aa += p * p;
-      bb += q * q;
-    }
-  }
-  return ab / Math.sqrt(aa * bb + 1);
+function product({ places, values }, strip, offset) {
+  let sum = 0;
+  for (let i = 0; i < places.length; i++) sum += values[i] * strip[places[i] + offset];
+  return sum;
 }

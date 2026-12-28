@@ -1,14 +1,10 @@
 import { COLUMNS } from '../shop/tile.js';
 import { median } from './picture.js';
-import { COLORED } from './tile-state.js';
+import { solveLayout } from './layout-solver.js';
 import { findShopFrame } from './shop-frame.js';
 
-const SHAPES = new Set(['1x1', '2x1', '1x2', '2x2', '3x2', '2x3']); // других ящиков не бывает
 const TALLEST = { 1: 2, 2: 3, 3: 2 }; // ширина ящика → сколько рядов он занимает самое большее
-const UNSURE = 'unsure'; // перегородка видна местами: её могла закрыть длинная подпись
-/** У раскрытого ящика фон цветной, и сетка внутри него заметна: граница должна быть ярче неё. */
-const COLORED_WALL = 75;
-const EVEN = 8; // разброс яркости вдоль одной линии
+const LABEL_CONTRAST = 1.15; // во столько раз подпись контрастнее границы ящика
 const ALMOST_WHOLE = 0.8; // нижний ряд лавки игра срезает примерно на десятую часть
 
 /**
@@ -30,118 +26,206 @@ export function readShop(picture, region) {
 
   const tiles = [];
   const empty = [];
-  for (const { x, row, cols, rows } of groupCells(picture, frame, lines)) {
+  for (const { x, row, cols, rows, label, text, solid, same, clear, framed } of findTiles(picture, frame, lines)) {
     const last = row + rows - 1;
     // Размер срезанного снизу ящика известен, только если выше он быть не может.
     const cut = !isWhole(last) && rows === TALLEST[cols] && isAlmostWhole(last);
     if (!isWhole(row) || !(isWhole(last) || cut)) continue;
-    if (hasLabel(picture, frame.left + x * cell, lines[row], cell)) tiles.push({ x, y: row + first, cols, rows, ...(cut && { cut }) });
-    else if (cols * rows === 1) empty.push({ x, y: row + first });
+    if (!clear && !cut) continue;
+    if (label) tiles.push({ x, y: row + first, cols, rows, ...(cut && { cut }) });
+    else if (cols * rows === 1 && !text && !same && (framed || !solid)) empty.push({ x, y: row + first });
+    // Клетка с ровным фоном, как у ящика, но без подписи — не пустая: подпись чем-то закрыта.
+    // Если вся рамка клетки видна, а цвет не совсем как у ящика, это просвечивает светлая картина мира.
     // Большой ящик без подписи — нижняя часть того, чей верх ушёл за край.
   }
   tiles.sort((a, b) => a.y - b.y || a.x - b.x);
   return { ...frame, tiles, empty, rows: lines.filter((_, row) => isWhole(row)).length, scroll: findScrollbar(picture, frame, region.scale) };
 }
 
-/** Объединяет клетки, между которыми нет перегородки, и оставляет только прямоугольники. */
-function groupCells(picture, frame, lines) {
-  const { left, top, cell } = frame;
+/**
+ * Линия внутри серого ящика вчетверо слабее границы, а внутри цветного — только в полтора раза.
+ * Поэтому чем дальше фон клетки от обычного, тем ближе к границе должна быть линия.
+ */
+const BORDER = { usual: 0.42, colored: 0.76 };
+const SURE = 0.16; // на столько выше или ниже — уверенно
+const COLORED = 24; // фон отличается от обычного настолько — ящик точно раскрыт
+const OTHER_BACKGROUND = 14; // у соседних клеток разный фон — это разные ящики
+const EVEN_BACKGROUND = 7; // разброс яркости фона внутри одного ящика
+const SAME_BACKGROUND = 4; // точно такой же фон, как у закрытого ящика
+const GRAY = 10; // разница каналов: у закрытых ящиков до 8
+const GRAY_BONUS = 100; // серых может остаться всего пара
+const VIVID = 40; // такая разница каналов бывает только у раскрытых ящиков
+const TIP_LEVEL = 0.55; // яркость подсказки ниже этой доли от яркости границ
+const DARKER = 12; // настолько темнее закрытого ящика бывает только подсказка или пустая клетка
+const FAINTEST = 2; // меньший перепад яркости — шум
+const NO_LINE = -0.2; // линии совсем нет: её что-то закрыло, но уж точно это не граница
+const MIN_SEEN = 0.25; // меньше четверти линии — не судим
+
+/**
+ * Ищет ящики. Яркость линий зависит от фона, цвета ящика и настроек экрана, поэтому сравниваем её
+ * не с числом, а с самой яркой стороной той же клетки: каждая клетка ящика касается его края.
+ */
+function findTiles(picture, frame, lines) {
   const count = lines.length * COLUMNS;
-  const parent = Int32Array.from({ length: count }, (_, i) => i);
-  const unclear = new Uint8Array(count);
-  const rootOf = i => {
-    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
-    return i;
+  const right = Array(count).fill(null);
+  const below = Array(count).fill(null);
+  const strongest = new Float32Array(count);
+  const note = (cell, side) => {
+    if (side && side.share >= MIN_SEEN && cell >= 0 && cell < count) strongest[cell] = Math.max(strongest[cell], side.level);
   };
-  const link = (a, b, wall, mayBeHidden = false) => {
-    if (wall === false) parent[rootOf(a)] = rootOf(b);
-    else if (wall === null && !mayBeHidden) unclear[a] = unclear[b] = 1;
-  };
-
-  const colored = Array.from({ length: count }, (_, i) => isColored(picture, left + i % COLUMNS * cell, lines[Math.floor(i / COLUMNS)], cell));
-  const wallBetween = (a, b) => (colored[a] && colored[b] ? { ...frame, wall: COLORED_WALL } : frame);
-  const right = []; // перегородка справа от клетки
-  const below = []; // и под ней
   for (let i = 0; i < count; i++) {
     const row = Math.floor(i / COLUMNS);
     const col = i % COLUMNS;
-    if (col + 1 < COLUMNS) right[i] = hasWall(picture, wallBetween(i, i + 1), left + (col + 1) * cell, lines[row], true);
-    if (row + 1 < lines.length) below[i] = hasWall(picture, wallBetween(i, i + COLUMNS), left + col * cell, lines[row + 1], false);
-  }
-  // Длинная подпись закрывает границу, но в соседнем ряду тех же двух ящиков она видна.
-  const seenNearby = i => [[i, i + COLUMNS], [i - COLUMNS, i - COLUMNS]]
-    .some(([upper, other]) => below[upper] === false && below[upper + 1] === false && right[other] === true);
-
-  for (let i = 0; i < count; i++) {
-    const row = Math.floor(i / COLUMNS);
-    if (i % COLUMNS + 1 < COLUMNS) link(i, i + 1, right[i] === UNSURE ? seenNearby(i) : right[i]);
-    if (row + 1 < lines.length) {
-      // Линия вплотную к верхнему краю не читается; обрезанный ящик выдаст отсутствие подписи.
-      const hidden = lines[row + 1] <= top + cell;
-      link(i, i + COLUMNS, below[i] === UNSURE ? false : below[i], hidden);
+    right[i] = readLine(picture, frame, frame.left + (col + 1) * frame.cell, lines[row], true);
+    below[i] = readLine(picture, frame, frame.left + col * frame.cell, lines[row] + frame.cell, false);
+    if (col + 1 < COLUMNS) { // рамка самой лавки другой яркости
+      note(i, right[i]);
+      note(i + 1, right[i]);
     }
+    note(i, below[i]);
+    note(i + COLUMNS, below[i]);
   }
-
-  const groups = new Map();
-  for (let i = 0; i < count; i++) {
-    const root = rootOf(i);
-    const row = Math.floor(i / COLUMNS);
-    const col = i % COLUMNS;
-    const group = groups.get(root) ?? { x: col, right: col, row, bottom: row, size: 0, unclear: false };
-    group.x = Math.min(group.x, col);
-    group.right = Math.max(group.right, col);
-    group.bottom = row;
-    group.size++;
-    if (unclear[i]) group.unclear = true;
-    groups.set(root, group);
-  }
-  return [...groups.values()]
-    .map(group => ({ ...group, cols: group.right - group.x + 1, rows: group.bottom - group.row + 1 }))
-    .filter(({ size, cols, rows, unclear: doubtful }) => !doubtful && size === cols * rows && SHAPES.has(`${cols}x${rows}`));
+  // У цветных ящиков граница ярче, поэтому берём не середину, а ближе к слабым.
+  const seen = strongest.filter(Boolean).sort();
+  const usual = seen[Math.floor(seen.length * 0.2)] ?? 0;
+  const cornerOf = i => [frame.left + i % COLUMNS * frame.cell, lines[Math.floor(i / COLUMNS)]];
+  const backgrounds = right.map((_, i) => backgroundOf(picture, frame, ...cornerOf(i)));
+  const hasText = backgrounds.map((points, i) => hasLabel(picture, ...cornerOf(i), frame, points, usual));
+  const closed = closedBackground(backgrounds.filter((_, i) => hasText[i]), usual);
+  const coloring = backgrounds.map(points => Math.min(1, (median(points.map(color => distance(color, closed))) ?? 0) / COLORED));
+  const isOther = (a, b) => backgrounds[a].length > 0 && backgrounds[b].length > 0
+    && !backgrounds[a].some(one => backgrounds[b].some(other => distance(one, other) < OTHER_BACKGROUND));
+  const likeBorder = (line, a, b) => {
+    if (!line) return 0;
+    const reference = Math.max(Math.min(strongest[a] || usual, strongest[b] || usual), usual * 0.6);
+    if (line.share < MIN_SEEN) return NO_LINE;
+    if (isOther(a, b)) return line.share;
+    const border = BORDER.usual + (BORDER.colored - BORDER.usual) * Math.min(coloring[a], coloring[b]);
+    return line.share * Math.min(1, Math.max(-1, (line.level / reference - border) / SURE));
+  };
+  const grid = {
+    rows: lines.length,
+    right: right.map((line, i) => (i % COLUMNS + 1 < COLUMNS ? likeBorder(line, i, i + 1) : 1)),
+    below: below.map((line, i) => likeBorder(line, i, Math.min(i + COLUMNS, count - 1))),
+    // Подсказка темнее любого ящика: текст на ней — не подпись.
+    label: hasText.map((text, i) => text && isLight(backgrounds[i], closed)),
+    text: hasText,
+    solid: backgrounds.map(points => isSolid(points, closed)),
+    same: backgrounds.map(points => isTileColor(points, closed)),
+  };
+  return solveLayout(grid).map(tile => {
+    const corner = tile.row * COLUMNS + tile.x;
+    return { ...tile, label: grid.label[corner], text: grid.text[corner], solid: grid.solid[corner], same: grid.same[corner], ...bordersOf(tile, grid) };
+  });
 }
 
-/** Цветной ли фон у клетки. Смотрим у боковых краёв: в середине может быть нарисован предмет. */
-function isColored(picture, x, y, cell) {
-  let hits = 0;
-  for (const dx of [0.06, 0.94]) {
-    for (const dy of [0.3, 0.75, 0.9]) {
-      if (y + dy * cell < 0 || y + dy * cell >= picture.height) continue;
-      const color = picture.color(x + dx * cell, y + dy * cell);
-      const high = Math.max(...color);
-      if (high >= 55 && high - Math.min(...color) >= COLORED) hits++;
-    }
-  }
-  return hits >= 2;
+/**
+ * clear — видно, где ящик кончается: на каждой стороне есть хотя бы одна линия, похожая на границу.
+ * framed — границы видны целиком.
+ */
+function bordersOf({ x, row, cols, rows }, { right, below, rows: count }) {
+  const at = (dx, dy) => (row + dy) * COLUMNS + x + dx;
+  const across = Array.from({ length: cols }, (_, dx) => dx);
+  const down = Array.from({ length: rows }, (_, dy) => dy);
+  const sides = [
+    down.map(dy => right[at(cols - 1, dy)]),
+    across.map(dx => below[at(dx, rows - 1)]),
+    x ? down.map(dy => right[at(-1, dy)]) : [1],
+    row ? across.map(dx => below[at(dx, -1)]) : [1],
+  ];
+  return { clear: sides.every(side => Math.max(...side) > 0.2), framed: sides.flat().every(line => line > 0.6) };
 }
 
-/** Есть ли перегородка вдоль стороны клетки. null — сторону почти не видно. */
-function hasWall(picture, { top, bottom, cell, reach, wall }, x, y, vertical) {
-  const hits = [];
+/**
+ * Линия сетки вдоль стороны клетки: level — насколько она светлее соседних точек, share — какая
+ * часть видна. null — сторона у самого края лавки.
+ */
+function readLine(picture, { top, bottom, cell, reach }, x, y, vertical) {
+  const levels = [];
   let total = 0;
   for (let k = 0.1; k <= 0.9; k += 0.04) {
     const px = Math.round(vertical ? x : x + k * cell);
     const py = Math.round(vertical ? y + k * cell : y);
     if (py - reach < top + 3 || py + reach > bottom) continue;
-    const contrast = vertical ? picture.acrossColumn(px, py, reach) : picture.acrossRow(px, py, reach);
     total++;
-    if (contrast >= wall) hits.push(contrast);
+    const level = vertical ? picture.acrossColumn(px, py, reach) : picture.acrossRow(px, py, reach);
+    if (level >= FAINTEST) levels.push(level);
   }
   if (total < 5) return null;
-  const share = hits.length / total;
-  if (share >= 0.62) return true;
-  // Рядом с буквами линии не видно. Но у настоящей яркость ровная, а у случайных совпадений разная.
-  const usual = median(hits);
-  if (hits.filter(contrast => Math.abs(contrast - usual) <= EVEN).length >= total * 0.38) return true;
-  return share >= 0.3 && UNSURE;
+  const level = median(levels) ?? 0;
+  // У настоящей линии яркость ровная, у рисунка и букв — случайная.
+  const even = levels.filter(value => Math.abs(value - level) <= Math.max(4, level * 0.2)).length;
+  return { level, share: even / total };
 }
 
-/** Есть ли подпись в левом верхнем углу. */
-function hasLabel({ gray, width }, x, y, cell) {
-  let ink = 0;
-  for (let py = Math.round(y + cell * 0.05); py < y + cell * 0.24; py++) {
-    for (let px = Math.round(x + cell * 0.03); px < x + cell * 0.7; px++) if (gray[py * width + px] >= 135) ink++;
+const brightness = ([r, g, b]) => (77 * r + 150 * g + 29 * b) >> 8;
+const distance = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+
+/** Обычный цвет точек: по каждому каналу середина. */
+const middleOf = points => [0, 1, 2].map(channel => median(points.map(color => color[channel])) ?? 0);
+
+/**
+ * Фон закрытых ящиков: он серый и встречается чаще других. Раскрытых может быть больше, но они
+ * разных цветов, а подсказка с текстом намного темнее.
+ */
+function closedBackground(cells, usual) {
+  const colors = cells.map(middleOf).filter(color => brightness(color) > usual * TIP_LEVEL);
+  let best = { score: 0, color: [0, 0, 0] };
+  for (const color of colors) {
+    const isGray = Math.max(...color) - Math.min(...color) <= GRAY;
+    const score = colors.filter(other => distance(color, other) <= EVEN_BACKGROUND).length * (isGray ? GRAY_BONUS : 1);
+    if (score > best.score) best = { score, color };
   }
-  return ink / (cell * cell) > 0.008;
+  return best.color;
+}
+
+/** Фон клетки хотя бы местами не темнее закрытого ящика. */
+const isLight = (points, closed) => points.filter(color => Math.max(...color) >= Math.max(...closed) - DARKER).length >= points.length * 0.4;
+
+/** Точно фон ящика: ровный и такой же, как у закрытых, или ровный и яркого цвета, как у раскрытых. */
+function isTileColor(points, closed) {
+  if (points.length < 4) return false;
+  const middle = middleOf(points);
+  if (!points.every(color => distance(color, middle) <= SAME_BACKGROUND)) return false;
+  return distance(middle, closed) <= SAME_BACKGROUND || Math.max(...middle) - Math.min(...middle) >= VIVID;
+}
+
+/** Ровный фон не темнее закрытого ящика. Через пустую клетку просвечивает картина мира, она тёмная или пёстрая. */
+function isSolid(points, closed) {
+  if (points.length < 4) return false;
+  const middle = middleOf(points);
+  const same = points.filter(color => distance(color, middle) <= EVEN_BACKGROUND).length;
+  return same >= points.length * 0.7 && Math.max(...middle) >= Math.max(...closed) - EVEN_BACKGROUND;
+}
+
+/** Точки фона клетки. Смотрим у боковых краёв: в середине может быть нарисован предмет. */
+function backgroundOf(picture, { top, bottom, cell }, x, y) {
+  const colors = [];
+  for (const dx of [0.07, 0.93]) {
+    for (const dy of [0.4, 0.55, 0.72, 0.9]) {
+      if (y + dy * cell > top + 2 && y + dy * cell < bottom - 2) colors.push(picture.color(x + dx * cell, y + dy * cell));
+    }
+  }
+  return colors;
+}
+
+/** Есть ли подпись в левом верхнем углу. Она намного светлее фона, а сам фон у ящиков разный. */
+function hasLabel({ gray, width }, x, y, { top, bottom, cell }, points, usual) {
+  if (!points.length) return false;
+  const bright = median(points.map(brightness)) + usual * LABEL_CONTRAST;
+  const fromX = Math.round(x + cell * 0.03);
+  const toX = Math.round(x + cell * 0.7);
+  const edge = fromX + cell * 0.12; // подпись начинается у самого края, рисунок предмета — обычно дальше
+  let ink = 0;
+  let startsAtEdge = false;
+  for (let py = Math.max(top, Math.round(y + cell * 0.05)); py < Math.min(bottom, y + cell * 0.24); py++) {
+    for (let px = fromX; px < toX; px++) {
+      if (gray[py * width + px] < bright) continue;
+      ink++;
+      if (px < edge) startsAtEdge = true;
+    }
+  }
+  return startsAtEdge && ink / (cell * cell) > 0.008;
 }
 
 /** Место ползунка прокрутки в долях от высоты лавки. */

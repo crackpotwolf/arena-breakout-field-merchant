@@ -35,6 +35,7 @@
 .tile[data-kind="bad"] { background: var(--bad-bg); }
 .tile[data-kind="bad"] .tile-items { opacity: .55; }
 .tile[data-kind="unknown"] { background: var(--unknown-bg); }
+.tile[data-kind="conflict"] { border: 1px dashed var(--dim); }
 .tile[data-red] { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .tile[data-gone] { opacity: .3; }
 .tile[data-rank] { border-color: var(--good-line); box-shadow: inset 0 0 0 2px var(--good-line); }

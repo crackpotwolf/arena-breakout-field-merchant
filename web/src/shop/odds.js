@@ -18,6 +18,8 @@ const ATTEMPTS = [
   {},
 ];
 
+const CONFLICT = Object.freeze({ conflict: true, items: [], value: null });
+
 /** Возможное содержимое ящиков, шансы и выгода по таблице выпадения. */
 export class Odds {
   #items;
@@ -37,6 +39,8 @@ export class Odds {
    * @param bestQuality лучшее качество загадочных грузов, если игра его написала
    * @param limit { count, over } — сколько в лавке грузов дороже over, если игра это написала
    * @returns null, если с таблицей ничего не сошлось. profit есть, только когда известна цена.
+   *   { conflict: true, items: [] } — звук противоречит строке игры или цвету раскрытого ящика:
+   *   что-то из этого прочитано неверно, поэтому ни шансов, ни выгоды не обещаем
    */
   judge(tile, profile = null, bestQuality = null, limit = null) {
     const sounds = soundsOf(tile.scan);
@@ -59,10 +63,10 @@ export class Odds {
       });
       if (!found.length) continue;
       // Предмет раскрыт: его качество видно по цвету ячейки.
-      const shown = tile.rarity ? found.filter(({ item }) => item.rarity === tile.rarity) : [];
-      const possible = shown.length ? shown : found;
-      const cheap = narrow(possible, ({ item }) => item.price <= highest);
-      const calm = noRed ? narrow(cheap, ({ item }) => item.rarity < RED) : cheap;
+      const possible = tile.rarity ? found.filter(({ item }) => item.rarity === tile.rarity) : found;
+      const cheap = possible.filter(({ item }) => item.price <= highest);
+      const calm = noRed ? cheap.filter(({ item }) => item.rarity < RED) : cheap;
+      if (!calm.length) return CONFLICT;
       return summarize(calm, {
         cost: tile.cost ?? tile.price,
         redRemoved: calm.length < cheap.length,
@@ -89,12 +93,6 @@ export class Odds {
     }
     return [...weights].map(([item, weight]) => ({ item, weight }));
   }
-}
-
-/** Отбирает подходящее. Если не осталось ничего, строку игры прочитали неверно, и она не в счёт. */
-function narrow(found, test) {
-  const left = found.filter(test);
-  return left.length ? left : found;
 }
 
 function soundsOf(scan) {

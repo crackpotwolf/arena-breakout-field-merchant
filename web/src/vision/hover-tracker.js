@@ -12,8 +12,10 @@ const LIT_SHARE = 0.3; // остальное может закрывать по�
 /** Подсказка закрыла почти весь ящик: хватит и меньшей доли, если светлое почти всё, что осталось видно. */
 const LIT_SHARE_COVERED = 0.12;
 const LIT_OF_VISIBLE = 0.6;
+const MOSTLY_LIT = 0.6;
 const ENOUGH_NEIGHBOURS = 4;
-const MAY_BE_CUT = 0.2; // на столько клетки ящик может уходить за нижний край
+const MAY_BE_CUT = 0.2; // на столько клетки раскрытый ящик может уходить за нижний край
+const MUST_BE_VISIBLE = 0.5; // а от закрытого достаточно половины: остальное уже известно по карте
 
 const NOISE = 4; // меньшие изменения яркости не считаем
 const TOO_BRIGHT = 60; // это уже текст подсказки или курсор
@@ -38,7 +40,9 @@ export class HoverTracker {
     for (const tile of tiles) {
       const local = moveDown(tile, -offset);
       const box = tileBox(shop, local);
-      if (box.y < shop.top - 3 || box.y + box.height > shop.bottom + shop.cell * MAY_BE_CUT) continue;
+      const visible = (Math.min(box.y + box.height, shop.bottom) - Math.max(box.y, shop.top)) / box.height;
+      const isWhole = box.y >= shop.top - 3 && box.y + box.height <= shop.bottom + shop.cell * MAY_BE_CUT;
+      if (tile.rarity ? !isWhole : visible < MUST_BE_VISIBLE) continue;
       const points = backgroundOf(picture, shop, local);
       const key = tileKey(tile);
       if (!tile.rarity) {
@@ -52,7 +56,12 @@ export class HoverTracker {
 
     // Когда целых ящиков на экране мало, сравниваем с яркостью, которую видели недавно.
     if (closed.length >= ENOUGH_NEIGHBOURS) this.#closedUsual = median(closed.map(({ points }) => median([...points])));
-    return brighterThanNeighbours(closed, this.#closedUsual) ?? this.#brighterThanBefore(seen);
+    const key = brighterThanNeighbours(closed, this.#closedUsual);
+    if (key === null) return this.#brighterThanBefore(seen);
+    // Курсор точно на другом ящике. Если раскрытый светлее обычного, его запомнили слишком тёмным,
+    // например пока лавка открывалась: иначе он вечно казался бы подсвеченным.
+    for (const tile of seen) if (tile.lit >= MOSTLY_LIT) tile.usual.set(tile.points);
+    return key;
   }
 
   #brighterThanBefore(seen) {
@@ -86,14 +95,16 @@ function brighterThanNeighbours(closed, usual) {
 
 function backgroundOf(picture, shop, tile) {
   const box = tileBox(shop, tile);
-  const points = new Float32Array(tile.cols * tile.rows * POINTS.length);
-  let i = 0;
+  const points = [];
   for (let row = 0; row < tile.rows; row++) {
     for (let col = 0; col < tile.cols; col++) {
-      for (const [x, y] of POINTS) points[i++] = picture.near(box.x + (col + x) * shop.cell, box.y + (row + y) * shop.cell);
+      for (const [x, y] of POINTS) {
+        const py = box.y + (row + y) * shop.cell;
+        if (tile.rarity || (py > shop.top && py < shop.bottom)) points.push(picture.near(box.x + (col + x) * shop.cell, py));
+      }
     }
   }
-  return points;
+  return Float32Array.from(points);
 }
 
 /** lit — доля равномерно посветлевших точек, dark — потемневших, level — насколько стало светлее. */

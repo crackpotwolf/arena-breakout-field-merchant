@@ -8,6 +8,7 @@ const MEMORY = 60; // кадров
 export class SoundMatcher {
   #looks = [];
   #waiting = [];
+  #lastSound = -Infinity; // время предыдущего звука
 
   see({ time, hover }) {
     this.#looks.push({ time, hover });
@@ -20,7 +21,11 @@ export class SoundMatcher {
   settle(now) {
     const ready = this.#waiting.filter(({ time }) => now - time > SETTLE);
     if (ready.length) this.#waiting = this.#waiting.filter(sound => !ready.includes(sound));
-    return ready.map(sound => ({ sound, key: this.#tileAt(sound.time) }));
+    return ready.map(sound => {
+      const key = this.#tileAt(sound.time);
+      this.#lastSound = sound.time;
+      return { sound, key };
+    });
   }
 
   /**
@@ -34,11 +39,15 @@ export class SoundMatcher {
     return before && before !== winner && !isSeen ? null : winner;
   }
 
-  /** Каждый кадр голосует за свой ящик; чем ближе к звуку, тем весомее голос. */
+  /**
+   * Каждый кадр голосует за свой ящик; чем ближе к звуку, тем весомее голос. Кадры до предыдущего
+   * звука не в счёт: тогда игрок держал прошлый ящик.
+   */
   #vote(time, after) {
     const votes = new Map();
+    const from = Math.max(time - BEFORE, this.#lastSound);
     for (const look of this.#looks) {
-      if (!look.hover || look.time < time - BEFORE || look.time > time + after) continue;
+      if (!look.hover || look.time < from || look.time > time + after) continue;
       const weight = 1 / (1 + Math.abs(look.time - time) / 120);
       votes.set(look.hover, (votes.get(look.hover) ?? 0) + weight);
     }

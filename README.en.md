@@ -22,7 +22,7 @@ Runs right in Chrome or Edge on a computer, nothing to install
 - **Works out the profit.** It reads the crate price, discounts included, and shows whether the crate pays off on average.
 - **Marks the three best crates** with numbers right on the map.
 - **Draws the whole stock on one map** and keeps your marks even when crates move after a purchase.
-- **Keeps a purchase log** with your spending and result.
+- **Keeps a purchase log** with your spending and the result for the items you mark.
 - **Opens a small window over the game** if you have a single monitor.
 
 <table>
@@ -65,3 +65,7 @@ The number on a crate is the average profit over many purchases, not a promise.
 ## Credits
 
 The code is written from scratch. Sounds, pictures and item names belong to the game; the drop table comes from abibuilder.com. This is an unofficial project, not affiliated with Morefun Studios or Tencent.
+
+## License
+
+The code is under the [MIT license](LICENSE). It does not cover the sounds, pictures, drop table or other game materials; see [NOTICE.md](NOTICE.md).

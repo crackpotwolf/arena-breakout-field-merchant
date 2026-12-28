@@ -7,23 +7,18 @@ import { placeName, sizeName, typeName } from './names.js';
 
 const LENGTH = 6;
 
-/** Списки справа: лучшие проверенные ящики и те, что стоит проверить. */
+/** Список справа: лучшие проверенные ящики. */
 export class ListView {
   constructor({ onSelect }) {
-    for (const id of ['best', 'next']) {
-      byId(id).addEventListener('click', event => {
-        const row = event.target.closest('.list-row');
-        if (row) onSelect(row.dataset.key);
-      });
-    }
+    byId('best').addEventListener('click', event => {
+      const row = event.target.closest('.list-row');
+      if (row) onSelect(row.dataset.key);
+    });
   }
 
-  /** @param isComplete видели ли лавку до самого низа */
-  render(entries, isComplete) {
-    const rated = entries.filter(({ tile, verdict }) => verdict && !tile.gone);
-    fill('best', keepRisky(rated.filter(({ tile }) => tile.scan).sort(byBenefit)), t.list.noBest);
-    fill('next', rated.filter(({ tile }) => !tile.scan).sort((a, b) => b.verdict.value - a.verdict.value),
-      !entries.length ? t.list.waiting : isComplete ? t.list.shopChecked : t.list.allChecked);
+  render(entries) {
+    const checked = entries.filter(({ tile, verdict }) => verdict && !verdict.conflict && tile.scan && !tile.gone);
+    fill('best', keepRisky(checked.sort(byBenefit)), t.list.noBest);
   }
 }
 

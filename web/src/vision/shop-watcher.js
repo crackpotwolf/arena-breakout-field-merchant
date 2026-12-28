@@ -17,6 +17,7 @@ const NEXT_LAYOUT_AFTER = 1500; // мс без лавки — пробуем д�
 const MAX_FOR_SALE = 5; // обычно торговец покупает 3 предмета за рейд, берём с запасом
 const NEW_RAID_AFTER = 60000; // мс без лавки — деньги могли измениться без покупок
 const MONEY_EVERY = 4;
+const MOSTLY_SAME = 0.6;
 const CAPTION_EVERY = 8; // строка под лавкой меняется редко
 
 /** Следит за лавкой кадр за кадром: ведёт карту, определяет ящик под курсором и его цену. */
@@ -34,7 +35,7 @@ export class ShopWatcher {
   #open = false;
   #isBuying = false; // видны ящики, а не вкладка «Продать»
   #lastSeen = -Infinity;
-  #view = '';
+  #view = null; // что было на прошлом кадре
   #frames = 0;
   #quality = null;
   #limit = null; // { count, over } — сколько грузов дороже over
@@ -56,8 +57,8 @@ export class ShopWatcher {
   regionFor(width, height) { return shopRegion(width, height, this.#layout); }
 
   get snapshot() {
-    const { tiles, view, height, bought, sawBottom } = this.#map;
-    return { tiles: [...tiles.values()], view, height, bought, sawBottom, quality: this.#quality, limit: this.#limit };
+    const { tiles, view, height, bought } = this.#map;
+    return { tiles: [...tiles.values()], view, height, bought, quality: this.#quality, limit: this.#limit };
   }
 
   mark(key, sound) { this.#map.mark(key, sound); }
@@ -66,7 +67,7 @@ export class ShopWatcher {
     this.#map.clear();
     this.#hover.reset();
     this.#forgetRaid();
-    this.#view = '';
+    this.#view = null;
   }
 
   /** Разбирает кадр. Возвращает { open, hover, map? } или null, если сообщать не о чем. */
@@ -105,12 +106,17 @@ export class ShopWatcher {
     return { open: false, hover: null };
   }
 
-  /** Два кадра подряд выглядят одинаково: лавку не листают прямо сейчас. */
+  /**
+   * Лавку не листают прямо сейчас: сетка и ползунок на месте, большинство ящиков тоже. Весь набор
+   * ящиков совпадать не должен: движущаяся подсказка закрывает то один, то другой.
+   */
   #isSteady({ phase, scroll, tiles }) {
-    const view = `${Math.round(phase)} ${scroll?.from.toFixed(2)} ${tiles.map(tileKey)}`;
-    const steady = view === this.#view;
-    this.#view = view;
-    return steady;
+    const last = this.#view;
+    const keys = new Set(tiles.map(tileKey));
+    this.#view = { place: `${Math.round(phase)} ${scroll?.from.toFixed(2)}`, keys };
+    if (last?.place !== this.#view.place) return false;
+    const same = [...keys].filter(key => last.keys.has(key)).length;
+    return same >= Math.max(keys.size, last.keys.size) * MOSTLY_SAME;
   }
 
   #learn(picture, shop) {

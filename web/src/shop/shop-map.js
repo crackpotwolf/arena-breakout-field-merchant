@@ -1,19 +1,32 @@
-import { explainPurchase, refinePurchase, typesDiffer, typesKnown } from './packing.js';
+import { explainPurchase, isPartOf, refinePurchase, typesDiffer, typesKnown } from './packing.js';
 import { SHOP_ROWS, cellsOf, isVacant, moveDown, overlaps, tileArea, tileKey } from './tile.js';
 
 /** Сколько одинаковых кадров подряд нужно, чтобы поверить увиденному. */
 const FRAMES = {
   firstLook: 6, // первая сетка, если лавка уже прокручена
   purchase: 6, // ящики не на местах: проверить, не купили ли что-то
+  nextTry: 3, // не сошлось: пауза до следующей проверки, с каждым разом дольше
   newShop: 7, // ничего знакомого: другая лавка
+  similarShop: 45, // почти те же ящики, но на других местах
   newTile: 3,
   newUnnamedTile: 30, // курсор над пустой клеткой похож на подпись
   replaceTile: 40, // подсказка с ценой закрывает линии между ящиками
   soldTile: 25, // на месте ящика пустые клетки
 };
 
+const FAMILIAR = 0.75;
+const MOSTLY_EMPTY = 0.6;
+const SAME_PLACE = 4; // точек: меньшие сдвиги сетки — неточность измерения
+/** Столько раз покупка не объяснила увиденное: это другая лавка или другое её место. */
+const ENOUGH_TRIES = 2;
+/** Карту из нескольких ящиков могли собрать, пока лавка ещё открывалась: с ней не считаемся. */
+const TINY = 8;
+
 /** Во столько раз больше уверенности должен набрать новый звук, чтобы сменить прежний. */
 const CHANGE_MIND = 1.3;
+
+/** Прочитали ли у ящика хоть что-то, кроме формы. */
+const isNamed = tile => Boolean(tile.type || tile.label || tile.scan);
 
 /** Считает, сколько раз подряд встретилось событие. */
 class Streaks {
@@ -44,10 +57,12 @@ export class ShopMap {
     this.changed = true;
     this.waiting = null;
     this.triedPurchase = null;
+    this.nextTry = 0;
+    this.tries = 0;
+    this.stable = null; // { seen, frames } — сколько кадров подряд видны одни и те же ящики
     this.lastCart = new Set(); // что последним лежало в корзине: скорее всего, это и купят
     this.purchase = null; // последняя покупка: { tiles — ящики до неё, removed }
     this.bought = []; // всё, что купили в этой лавке
-    this.sawBottom = false; // видели пустые ряды под последним ящиком
     this.learned = new Map(); // что узнали после покупки: ключ → { scan, price, cost }
     this.fresh = new Streaks();
     this.doubts = new Streaks();
@@ -91,6 +106,8 @@ export class ShopMap {
     const seen = shop.tiles.map(tile => moveDown(tile, offset));
     for (const tile of seen) {
       const known = this.tiles.get(tileKey(tile));
+      if (!known && this.present.some(other => isPartOf(tile, other))) continue; // остальное закрыла подсказка
+      if (!known && this.#grow(tile)) continue;
       if (!known) this.#meet(tile, isFirstLook);
       else if (typesDiffer(known, tile)) this.#doubt(known, tile);
       else this.#refresh(known, tile);
@@ -99,11 +116,7 @@ export class ShopMap {
     if (cart.length) this.lastCart = new Set(cart);
     const keys = new Set(seen.map(tileKey));
     this.fresh.keepOnly(key => keys.has(key) && !this.tiles.has(key));
-    this.#noticeSold(emptyCells(shop, offset));
-
-    const isBottom = this.view.from + this.view.rows > this.height + 0.5;
-    if (isBottom && !this.sawBottom) this.changed = true;
-    this.sawBottom ||= isBottom;
+    this.#noticeSold(emptyCells(shop, offset), { from: offset, to: offset + shop.rows, keys });
 
     const { changed } = this;
     this.changed = false;
@@ -164,6 +177,17 @@ export class ShopMap {
     this.changed = true;
   }
 
+  /** Раньше видели только кусок ящика, а теперь он виден целиком. Отметка и цена остаются. */
+  #grow(tile) {
+    const part = this.present.find(other => isPartOf(other, tile));
+    if (!part || this.present.some(other => other !== part && overlaps(other, tile))) return false;
+    if (this.fresh.hit(tileKey(tile)) < FRAMES.newTile) return true;
+    this.tiles.delete(tileKey(part));
+    this.tiles.set(tileKey(tile), { ...part, cols: tile.cols, rows: tile.rows });
+    this.changed = true;
+    return true;
+  }
+
   /** При первом взгляде на лавку верим всем подписанным ящикам сразу. */
   #meet(tile, isFirstLook) {
     const key = tileKey(tile);
@@ -189,12 +213,18 @@ export class ShopMap {
     this.changed = true;
   }
 
-  #noticeSold(empty) {
+  #noticeSold(empty, { from, to, keys }) {
+    // Пока часть ящиков закрыта, судить рано: пустым место могло стать из-за сдвига соседей.
+    const share = tile => cellsOf(tile).filter(cell => empty.has(cell)).length / tileArea(tile);
+    const isHidden = tile => tile.y >= from && tile.y + tile.rows <= to && !keys.has(tileKey(tile)) && share(tile) < MOSTLY_EMPTY;
+    if (this.present.some(isHidden)) return;
     for (const tile of this.present) {
+      if (tile.y < from) continue; // верх ушёл за край, а нижние клетки без подписи похожи на пустые
       const key = tileKey(tile);
-      if (!cellsOf(tile).every(cell => empty.has(cell))) this.vacant.drop(key);
-      else if (this.vacant.hit(key) >= FRAMES.soldTile) {
-        this.#addBought([tile]);
+      // Сквозь пустую клетку просвечивает картина мира, поэтому отдельные клетки могут не прочитаться.
+      if (share(tile) < MOSTLY_EMPTY) continue; // счёт сбросится, как только ящик снова увидят
+      if (this.vacant.hit(key) >= FRAMES.soldTile) {
+        if (isNamed(tile)) this.#addBought([tile]); // без подписи — это была ошибка, а не ящик
         if (tile.scan) tile.gone = true;
         else this.tiles.delete(key);
         this.changed = true;
@@ -219,15 +249,23 @@ export class ShopMap {
     // Что-то не на своих местах. Если картинка устоялась, проверяем, не купили ли ящик.
     // Ползунок гаснет сам, а срезанные ящики то видны, то нет: по ним не судим.
     const whole = shop.tiles.filter(tile => !tile.cut);
-    const picture = `${near} ${whole.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`)}`;
-    const frames = this.#steady(picture);
-    if (frames >= FRAMES.purchase && this.triedPurchase !== picture) {
+    const picture = `${near} ${whole.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`)} ${[...emptyCells(shop, 0)]}`;
+    // Подсказка и предмет в руке двигаются, поэтому ждём не одинаковой картинки, а одного и того же места.
+    const frames = this.#steady(`${near} ${Math.round(shop.phase / SAME_PLACE)}`);
+    const stable = this.#stableFrames(whole); // одна ошибка чтения не должна стереть карту
+    if (frames >= FRAMES.purchase && frames >= this.nextTry && this.triedPurchase !== picture) {
       this.triedPurchase = picture;
+      this.nextTry = frames + FRAMES.nextTry * ++this.tries;
       const moved = [...new Set([near, best?.offset ?? 0, 0])].find(offset => this.#repack(shop, offset, !best));
       if (moved !== undefined) return moved;
     }
     if (best) return best.offset;
-    if (hint === null || frames < FRAMES.newShop) return null;
+    const isTiny = this.tiles.size < Math.min(TINY, shop.tiles.length);
+    // Карту нельзя стирать, пока не проверили, не купили ли что-то.
+    // Те же ящики на других местах — скорее всего, покупка, которую пока не удалось вычислить: ждём дольше.
+    if (this.#familiarShare(whole) >= FAMILIAR && stable < FRAMES.similarShop) return null;
+    const isSure = this.tries >= ENOUGH_TRIES || (isTiny ? stable >= FRAMES.newTile : this.tries && stable >= FRAMES.newShop);
+    if (hint === null || !isSure) return null;
     // Ползунок мог прочитаться неверно: пока где-то узнаётся хотя бы половина, это та же лавка.
     if (this.#allMatches(shop).some(({ same }) => same >= shop.tiles.length / 2)) return null;
     const { same, wrong } = this.#compare(shop, near);
@@ -255,6 +293,7 @@ export class ShopMap {
       const known = this.tiles.get(tileKey(placed));
       if (known && !typesDiffer(known, tile)) same++;
       else if (known) wrong += Number(typesKnown(known, tile));
+      else if (present.some(other => isPartOf(placed, other) || isPartOf(other, placed))) continue;
       else if (present.some(other => overlaps(other, placed))) wrong++;
     }
     const view = { empty: emptyCells(shop, offset), from: offset, to: offset + shop.rows };
@@ -264,19 +303,26 @@ export class ShopMap {
 
   /** Игра уложила ящики заново после покупки: переносим отметки и цены на новые места. */
   #repack(shop, offset, shifted) {
+    const { present } = this;
+    const named = present.filter(isNamed);
+    // Клетка, принятая за ящик по ошибке, не даёт вычислить укладку: тогда пробуем без таких.
+    return this.#repackTiles(present, shop, offset, shifted)
+      || (named.length < present.length && this.#repackTiles(named, shop, offset, shifted));
+  }
+
+  #repackTiles(tiles, shop, offset, shifted) {
     const view = {
       tiles: shop.tiles.filter(tile => !tile.cut).map(tile => moveDown(tile, offset)),
       empty: emptyCells(shop, offset),
       from: offset,
       to: offset + shop.rows,
     };
-    const tiles = this.present;
     const sure = tiles.filter(tile => tile.sure && (tile.y < view.from || tile.y + tile.rows > view.to));
     const refined = this.purchase && refinePurchase(this.purchase, tiles, { ...view, sure });
     const result = refined || explainPurchase(tiles, view, this.lastCart, shifted);
     if (!result) return false;
     if (!refined) {
-      this.#addBought(result.removed);
+      this.#addBought(result.removed.filter(isNamed));
       this.purchase = { tiles, removed: result.removed };
       this.learned.clear();
     }
@@ -292,9 +338,31 @@ export class ShopMap {
     return true;
   }
 
+  /** Какая доля увиденных ящиков есть на карте, пусть и на другом месте. */
+  #familiarShare(tiles) {
+    const look = ({ cols, rows, type, label }) => `${cols}x${rows} ${type ?? label}`;
+    const known = this.present.map(look);
+    const found = tiles.filter(tile => {
+      const i = known.indexOf(look(tile));
+      if (i >= 0) known.splice(i, 1);
+      return i >= 0;
+    });
+    return found.length / Math.max(tiles.length, 1);
+  }
+
+  #stableFrames(tiles) {
+    const seen = tiles.map(tile => `${tileKey(tile)} ${tile.type ?? tile.label}`).join();
+    if (this.stable?.seen !== seen) this.stable = { seen, frames: 0 };
+    return ++this.stable.frames;
+  }
+
   /** Сколько кадров подряд держится одна и та же картинка. */
   #steady(picture) {
-    if (this.waiting?.picture !== picture) this.waiting = { picture, frames: 0 };
+    if (this.waiting?.picture !== picture) {
+      this.waiting = { picture, frames: 0 };
+      this.nextTry = 0;
+      this.tries = 0;
+    }
     return ++this.waiting.frames;
   }
 }

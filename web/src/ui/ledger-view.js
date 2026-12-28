@@ -1,43 +1,59 @@
 import { t } from '../i18n/index.js';
-import { worthOf } from '../shop/ledger.js';
+import { profitOf } from '../shop/ledger.js';
 import { byId, element } from './dom.js';
 import { gain, money } from './format.js';
 import { sizeName, typeName } from './names.js';
 
-const LENGTH = 8;
+const CONFIRM_FOR = 4000; // мс: столько ждём второго нажатия
 
 /** Список покупок и общий итог. */
 export class LedgerView {
   #ledger;
   #names;
+  #isClearing = false; // нажали «Очистить», ждём подтверждения
+  #timer = null;
 
   /** @param names номер предмета → предмет */
   constructor(ledger, names) {
     this.#ledger = ledger;
     this.#names = names;
+    byId('purchases-clear').addEventListener('click', () => this.#clear());
   }
 
   render() {
     const { entries, total } = this.#ledger;
     byId('purchases').hidden = !entries.length;
+    byId('purchases-clear').textContent = this.#isClearing ? t.ledger.confirmClear : t.ledger.clear;
     byId('purchases-total').replaceChildren(
       `${t.ledger.total(total.count, money(total.spent))} `,
-      element('strong', { className: total.profit > 0 ? 'plus' : 'minus' }, gain(total.profit)),
+      ...(total.known ? [`${t.ledger.result(total.known)} `, element('strong', { className: total.profit > 0 ? 'plus' : 'minus' }, gain(total.profit))] : [t.ledger.askInside]),
     );
-    byId('purchases-list').replaceChildren(...entries.slice(0, LENGTH).map(entry => this.#row(entry)));
+    byId('purchases-list').replaceChildren(...entries.map(entry => this.#row(entry)));
+  }
+
+  /** Счёт накоплен за много рейдов и не восстановится, поэтому стираем вторым нажатием. */
+  #clear() {
+    if (this.#isClearing) this.#ledger.clear();
+    this.#isClearing = !this.#isClearing;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#isClearing = false;
+      this.render();
+    }, CONFIRM_FOR);
+    this.render();
   }
 
   #row(entry) {
-    const worth = worthOf(entry);
-    const profit = entry.price && worth !== null ? worth - entry.price : null;
+    const profit = profitOf(entry);
+    const paid = entry.price ? t.ledger.paid(money(entry.price)) : '?';
     return element('li', { className: 'purchase' },
       element('span', { className: 'purchase-name' }, `${typeName(entry)} ${sizeName(entry)}`),
-      element('span', { className: `list-value ${profit > 0 ? 'plus' : 'minus'}` }, profit === null ? '?' : gain(profit)),
+      element('span', { className: `list-value ${profit > 0 ? 'plus' : 'minus'}` }, profit === null ? paid : gain(profit)),
       this.#choice(entry),
       this.#removeButton(entry));
   }
 
-  /** Что оказалось внутри: до ответа считаем по средней цене. */
+  /** Что оказалось внутри: до ответа показываем среднюю цену, но в итог её не берём. */
   #choice(entry) {
     const select = element('select', { className: 'select-small', ariaLabel: t.ledger.inside });
     const options = entry.items.map(({ id, price }) => new Option(`${t.itemName(this.#names.get(id))}, ${money(price)}`, id));

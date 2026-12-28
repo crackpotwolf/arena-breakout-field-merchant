@@ -4,7 +4,8 @@ const KEY = 'purchases';
 /**
  * Счёт покупок. Хранится только в браузере.
  * Запись: { id, type, cols, rows, price, value, items: [{ id, price }], item }.
- * item — что оказалось внутри, null — игрок ещё не отметил, тогда считаем по средней цене.
+ * item — что оказалось внутри, null — игрок ещё не отметил. value — средняя цена содержимого:
+ * это не результат, поэтому в итог она не входит.
  */
 export class Ledger {
   #store;
@@ -35,19 +36,30 @@ export class Ledger {
     this.#save();
   }
 
-  /** Считаем только покупки, у которых известны и цена, и содержимое. */
+  clear() {
+    this.entries = [];
+    this.#save();
+  }
+
+  /** spent — потрачено на всё; profit — итог только по known покупкам, где известны цена и содержимое. */
   get total() {
-    const known = this.entries.filter(entry => entry.price && worthOf(entry) !== null);
-    const spent = known.reduce((sum, { price }) => sum + price, 0);
-    const received = known.reduce((sum, entry) => sum + worthOf(entry), 0);
-    return { count: this.entries.length, spent, received, profit: received - spent };
+    const known = this.entries.map(profitOf).filter(profit => profit !== null);
+    return {
+      count: this.entries.length,
+      spent: this.entries.reduce((sum, { price }) => sum + (price ?? 0), 0),
+      known: known.length,
+      profit: known.reduce((sum, profit) => sum + profit, 0),
+    };
   }
 
   #save() { this.#store.set(KEY, JSON.stringify(this.entries)); }
 }
 
-/** Цена содержимого: отмеченного предмета или средняя. */
-export const worthOf = ({ items, item, value }) => items.find(({ id }) => id === item)?.price ?? value;
+/** Сколько принесла покупка, или null, если цена или содержимое неизвестны. */
+export function profitOf({ price, items, item }) {
+  const inside = items.find(({ id }) => id === item);
+  return price && inside ? inside.price - price : null;
+}
 
 function read(store) {
   try {
