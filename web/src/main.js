@@ -11,6 +11,7 @@ import { BoardView } from './ui/board-view.js';
 import { Chime } from './ui/chime.js';
 import { renderDetail } from './ui/detail-view.js';
 import { byId } from './ui/dom.js';
+import { money } from './ui/format.js';
 import { LedgerView } from './ui/ledger-view.js';
 import { ListView } from './ui/list-view.js';
 import { MiniWindow } from './ui/mini-window.js';
@@ -22,7 +23,7 @@ import { labelVersion, loadVersion } from './ui/version-link.js';
 const AUDIO_KEY = 'audio';
 const SILENCE = 1e-5;
 const SILENT_TOO_LONG = 10000; // мс
-const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null };
+const NOTHING = { tiles: [], view: null, height: 0, bought: [], sawBottom: false, quality: null, limit: null };
 
 /** Страница: связывает подключение к игре, расчёт шансов и отображение. */
 class App {
@@ -235,19 +236,23 @@ class App {
   }
 
   #judge(tile) {
-    return this.#odds.judge(tile, this.#picker.raid?.profile ?? null, this.#shop.quality);
+    return this.#odds.judge(tile, this.#picker.raid?.profile ?? null, this.#shop.quality, this.#shop.limit);
   }
 
   #render() {
-    const { tiles, view, height, sawBottom, quality } = this.#shop;
+    const { tiles, view, height, sawBottom, quality, limit } = this.#shop;
     const judged = tiles.map(tile => ({ tile, verdict: this.#judge(tile) }));
     const best = bestBuys(judged);
     const entries = judged.map(entry => ({ ...entry, rank: best.indexOf(entry) + 1 || null }));
     this.#best = best.map(({ tile }) => tileKey(tile));
     byId('guide').hidden = entries.length > 0;
     byId('legend').hidden = !entries.length;
-    byId('hint').hidden = !quality || quality === 'red';
-    byId('hint').textContent = quality ? t.hint(qualityName(quality)) : '';
+    const hints = [
+      quality && quality !== 'red' && t.hint(qualityName(quality)),
+      limit && t.limitHint(limit.count, money(limit.over)),
+    ].filter(Boolean);
+    byId('hint').hidden = !hints.length;
+    byId('hint').textContent = hints.join(' ');
     // Полоска «это сейчас на экране» нужна, только когда лавка не помещается в игре целиком.
     const isPartial = this.#isOpen && view && height > view.rows;
     this.#board.render(entries, isPartial ? view : null, height);

@@ -35,17 +35,19 @@ export class Odds {
    *   цену price, а выгоду считаем от cost — сколько платить на самом деле
    * @param profile таблица рейда или null
    * @param bestQuality лучшее качество загадочных грузов, если игра его написала
+   * @param limit { count, over } — сколько в лавке грузов дороже over, если игра это написала
    * @returns null, если с таблицей ничего не сошлось. profit есть, только когда известна цена.
    */
-  judge(tile, profile = null, bestQuality = null) {
+  judge(tile, profile = null, bestQuality = null, limit = null) {
     const sounds = soundsOf(tile.scan);
     const noRed = Boolean(bestQuality) && bestQuality !== 'red' && MYSTERY.has(tile.type);
-    const key = [tile.cols, tile.rows, tile.type, tile.price, tile.cost, tile.rarity, sounds, profile, noRed].join('|');
-    if (!this.#cache.has(key)) this.#cache.set(key, this.#compute(tile, sounds, profile, noRed));
+    const highest = limit?.count === 0 ? limit.over : Infinity;
+    const key = [tile.cols, tile.rows, tile.type, tile.price, tile.cost, tile.rarity, sounds, profile, noRed, highest].join('|');
+    if (!this.#cache.has(key)) this.#cache.set(key, this.#compute(tile, sounds, profile, { noRed, highest }));
     return this.#cache.get(key);
   }
 
-  #compute(tile, sounds, profile, noRed) {
+  #compute(tile, sounds, profile, { noRed, highest }) {
     for (const use of ATTEMPTS) {
       const found = this.#collect({
         cols: use.turned ? tile.rows : tile.cols,
@@ -59,11 +61,12 @@ export class Odds {
       // Предмет раскрыт: его качество видно по цвету ячейки.
       const shown = tile.rarity ? found.filter(({ item }) => item.rarity === tile.rarity) : [];
       const possible = shown.length ? shown : found;
-      const calm = noRed ? possible.filter(({ item }) => item.rarity < RED) : possible;
-      const redRemoved = calm.length > 0 && calm.length < possible.length;
-      return summarize(redRemoved ? calm : possible, {
+      const cheap = narrow(possible, ({ item }) => item.price <= highest);
+      const calm = noRed ? narrow(cheap, ({ item }) => item.rarity < RED) : cheap;
+      return summarize(calm, {
         cost: tile.cost ?? tile.price,
-        redRemoved,
+        redRemoved: calm.length < cheap.length,
+        overLimit: cheap.length < possible.length ? highest : null,
         typeConflict: Boolean(tile.type) && !use.type,
         priceConflict: Boolean(tile.price) && !use.price,
       });
@@ -86,6 +89,12 @@ export class Odds {
     }
     return [...weights].map(([item, weight]) => ({ item, weight }));
   }
+}
+
+/** Отбирает подходящее. Если не осталось ничего, строку игры прочитали неверно, и она не в счёт. */
+function narrow(found, test) {
+  const left = found.filter(test);
+  return left.length ? left : found;
 }
 
 function soundsOf(scan) {

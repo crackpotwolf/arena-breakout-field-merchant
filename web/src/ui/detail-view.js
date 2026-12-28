@@ -47,11 +47,12 @@ function deal({ price, cost }, verdict) {
 }
 
 function notes({ scan, rarity }, verdict) {
-  const { redRemoved, typeConflict } = verdict;
+  const { redRemoved, overLimit, typeConflict } = verdict;
   return [
     !scan && t.detail.noSound,
     isRisky(verdict) && t.detail.risky,
     redRemoved && t.detail.redRemoved,
+    overLimit && t.detail.overLimit(money(overLimit)),
     rarity && t.detail.revealed,
     typeConflict && t.detail.typeConflict,
     scan?.score < POOR_SOUND && t.detail.poorSound,

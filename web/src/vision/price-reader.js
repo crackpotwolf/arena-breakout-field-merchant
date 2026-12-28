@@ -198,8 +198,8 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap,
   };
 
   const trim = box => {
-    while (!rowHasInk(box.top, box.left, box.right)) box.top++;
-    while (!rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
+    while (box.top < box.bottom && !rowHasInk(box.top, box.left, box.right)) box.top++;
+    while (box.top < box.bottom && !rowHasInk(box.bottom - 1, box.left, box.right)) box.bottom--;
   };
 
   const glyphs = [];
@@ -214,6 +214,7 @@ export function cutGlyphs({ gray, width }, { left, right, top, bottom }, maxGap,
     trim(box);
     for (const part of shift === null ? [box] : splitTouching(box, shift)) {
       trim(part);
+      if (part.top === part.bottom) continue; // в отрезанном куске ничего нет
       glyphs.push({
         left: part.left,
         right: part.right,

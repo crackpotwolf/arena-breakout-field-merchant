@@ -3,6 +3,7 @@ import { moveDown, tileKey } from '../shop/tile.js';
 import { Wallet } from '../shop/wallet.js';
 import { HoverTracker } from './hover-tracker.js';
 import { LabelReader } from './label-reader.js';
+import { readLimit } from './limit-caption.js';
 import { readMoney } from './money-reader.js';
 import { Picture } from './picture.js';
 import { PriceReader } from './price-reader.js';
@@ -36,6 +37,8 @@ export class ShopWatcher {
   #view = '';
   #frames = 0;
   #quality = null;
+  #limit = null; // { count, over } — сколько грузов дороже over
+  #limitGuess = '';
   #priceGuess = null;
 
   /** @param pools [{ price, type }] — какие ящики сколько стоят */
@@ -54,7 +57,7 @@ export class ShopWatcher {
 
   get snapshot() {
     const { tiles, view, height, bought, sawBottom } = this.#map;
-    return { tiles: [...tiles.values()], view, height, bought, sawBottom, quality: this.#quality };
+    return { tiles: [...tiles.values()], view, height, bought, sawBottom, quality: this.#quality, limit: this.#limit };
   }
 
   mark(key, sound) { this.#map.mark(key, sound); }
@@ -62,7 +65,7 @@ export class ShopWatcher {
   reset() {
     this.#map.clear();
     this.#hover.reset();
-    this.#wallet.forget();
+    this.#forgetRaid();
     this.#view = '';
   }
 
@@ -73,7 +76,7 @@ export class ShopWatcher {
     const shop = readShop(picture, region);
     if (!shop) return this.#lose(time);
 
-    if (time - this.#lastSeen > NEW_RAID_AFTER) this.#wallet.forget();
+    if (time - this.#lastSeen > NEW_RAID_AFTER) this.#forgetRaid();
     let changed = !this.#open;
     this.#open = true;
     this.#lastSeen = time;
@@ -82,7 +85,10 @@ export class ShopWatcher {
       changed = this.#learn(picture, shop) || changed;
       this.#judgePurchases(this.#map.bought.slice(known), picture, region);
       if (this.#frames % MONEY_EVERY === 0) this.#wallet.see(readMoney(picture, region, this.#prices));
-      if (this.#frames++ % CAPTION_EVERY === 0) changed = this.#learnQuality(picture, shop, region) || changed;
+      if (this.#frames++ % CAPTION_EVERY === 0) {
+        changed = this.#learnQuality(picture, shop, region) || changed;
+        changed = this.#learnLimit(picture, shop, region) || changed;
+      }
     }
     const { present } = this.#map;
     const offset = this.#map.offsetFor(shop);
@@ -125,6 +131,24 @@ export class ShopWatcher {
     if (!bought.length) return;
     const isOwn = this.#wallet.isOwnPurchase(bought, readMoney(picture, region, this.#prices));
     for (const tile of bought) tile.isOwn = isOwn;
+  }
+
+  #forgetRaid() {
+    this.#wallet.forget();
+    this.#limit = null;
+    this.#limitGuess = '';
+  }
+
+  /** Строку закрывает подсказка с ценой, поэтому помним прочитанное до конца рейда. */
+  #learnLimit(picture, shop, region) {
+    const limit = readLimit(picture, shop, region, this.#prices);
+    if (!limit) return false;
+    const guess = JSON.stringify(limit);
+    const isSure = guess === this.#limitGuess;
+    this.#limitGuess = guess;
+    if (!isSure || guess === JSON.stringify(this.#limit)) return false;
+    this.#limit = limit;
+    return true;
   }
 
   #learnQuality(picture, shop, region) {

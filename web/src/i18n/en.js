@@ -64,6 +64,9 @@ export default {
     recordFailed: reason => `Recording was not saved: ${reason}`,
   },
   hint: quality => `The game says the best mystery cargo here is ${quality}. There are no reds in mystery cargo.`,
+  limitHint: (count, over) => (count
+    ? `The game says ${count} cargo here is worth over ${over}.`
+    : `The game says no cargo here is worth over ${over}. The forecast takes this into account.`),
   tile: {
     cargo: 'Cargo',
     place: (row, column) => `row ${row}, column ${column}`,
@@ -86,6 +89,7 @@ export default {
     risky: 'Risky: most purchases lose money, a rare expensive item makes the average.',
     noSound: 'The sound is not checked yet: this is the average for this crate type and size.',
     redRemoved: 'Reds are left out: the game says mystery cargo has none.',
+    overLimit: over => `Items over ${over} are left out: the game says there are none here.`,
     revealed: 'The item is revealed, you can see it in the game.',
     typeConflict: 'The sound did not fit the crate type, so the type is ignored.',
     poorSound: 'The sound was hard to hear. Better drag it again.',
